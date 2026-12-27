@@ -109,6 +109,8 @@ type Peer struct {
 	Progress float64 `json:"progress"` // 0..1 of the torrent the peer has
 	DownRate float64 `json:"downRate"` // bytes/s from this peer
 	UpRate   float64 `json:"upRate"`
+	Received int64   `json:"received"` // useful data from this peer since we connected
+	Sent     int64   `json:"sent"`
 }
 
 // Swarm summarises availability for the piece view and the "why is it slow" hint.
@@ -407,6 +409,7 @@ type tor struct {
 	lastAt   time.Time
 	lastDown int64
 	lastUp   int64
+	peerLast map[string]peerSample // Peers: bytes received at the last call, per peer address (under mu)
 
 	parked  atomic.Bool  // stream mode: pieces beyond the window are set to wait (see StreamWindow)
 	skipped map[int]bool // files the user skipped (under mu)
@@ -526,13 +529,36 @@ func (t *tor) Peers() []Peer {
 	if t.t.Info() != nil {
 		n = max(t.t.NumPieces(), 1)
 	}
+	now := time.Now()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	next := make(map[string]peerSample, len(pcs))
 	for _, pc := range pcs {
 		name, _ := pc.PeerClientName.Load().(string)
 		st := pc.Stats()
-		out = append(out, Peer{Addr: pc.RemoteAddr.String(), Client: name, Source: string(pc.Discovery),
-			Progress: min(1, float64(st.RemotePieceCount)/float64(n)), DownRate: st.DownloadRate, UpRate: st.LastWriteUploadRate})
+		p := Peer{Addr: pc.RemoteAddr.String(), Client: name, Source: string(pc.Discovery),
+			Progress: min(1, float64(st.RemotePieceCount)/float64(n)), DownRate: st.DownloadRate, UpRate: st.LastWriteUploadRate,
+			Received: st.BytesReadUsefulData.Int64(), Sent: st.BytesWrittenData.Int64()}
+		// anacrolix's DownloadRate is a lifetime average, so a peer that stopped sending still looks busy: use the
+		// bytes since the last call instead. Samples younger than a second are kept, so close calls don't jitter.
+		// ponytail: one sample set per torrent; several viewers polling at once share it (still correct, noisier).
+		s, ok := t.peerLast[p.Addr]
+		if dt := now.Sub(s.at).Seconds(); ok && dt > 0 {
+			p.DownRate = float64(p.Received-s.recv) / dt
+		}
+		if !ok || now.Sub(s.at) >= time.Second {
+			s = peerSample{recv: p.Received, at: now}
+		}
+		next[p.Addr] = s
+		out = append(out, p)
 	}
+	t.peerLast = next
 	return out
+}
+
+type peerSample struct {
+	recv int64
+	at   time.Time
 }
 
 func (t *tor) Pieces() []PieceRun {
