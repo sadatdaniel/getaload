@@ -70,6 +70,10 @@ type Config struct {
 		Disabled []string `koanf:"disabled"` // installed but switched off
 		Phone    []string `koanf:"phone"`    // asked by the app itself (they block this server)
 	} `koanf:"addons"`
+	// Subtitle search (on by default): the server contacts Cinemeta and OpenSubtitles only when someone searches.
+	Subtitles struct {
+		Off bool `koanf:"off"`
+	} `koanf:"subtitles"`
 }
 
 type Token struct {

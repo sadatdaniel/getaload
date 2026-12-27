@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -66,14 +67,15 @@ func HashToken(tok string) string {
 
 type server struct {
 	Deps
-	mu       sync.Mutex
-	tokens   map[string]string // token hash → scope
-	cfgMtime time.Time
-	signin   signIns
-	checked  time.Time
-	addon    addonState
-	userFS   map[string]*fsapi.FS // each user's folder, opened once
-	login    loginLimit
+	mu           sync.Mutex
+	tokens       map[string]string // token hash → scope
+	cfgMtime     time.Time
+	signin       signIns
+	checked      time.Time
+	addon        addonState
+	subtitlesOff atomic.Bool
+	userFS       map[string]*fsapi.FS // each user's folder, opened once
+	login        loginLimit
 }
 
 func (s *server) scope(authz string) string {
@@ -241,6 +243,7 @@ func (s *server) routes(api huma.API) {
 	s.cleanupRoutes(api)
 	s.addonRoutes(api)
 	s.addonProxyRoutes(api)
+	s.subtitleRoutes(api)
 	s.adminRoutes(api)
 
 	sse.Register(api, op("events", "GET", "/v1/events", "read", "Live progress of running jobs (server-sent events, every second)"),

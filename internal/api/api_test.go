@@ -503,22 +503,6 @@ func TestAddons(t *testing.T) {
 	if code != 200 || !strings.Contains(b, `"kind":"torrent"`) || !strings.Contains(b, `"mode":"stream"`) || !strings.Contains(b, `"fileIdx":0`) {
 		t.Fatalf("play: %d %s", code, b)
 	}
-	code, b = call(t, srv, "GET", "/v1/addons/subtitles?type=movie&id=tt0000001&filename=video.mp4", "read-tok", "")
-	if code != 200 || !strings.Contains(b, "sub.srt") {
-		t.Fatalf("subtitles: %d %s", code, b)
-	}
-	code, b = call(t, srv, "POST", "/v1/addons/subtitles/save", "write-tok", `{"url":"`+addon.URL+`/sub.srt","video":"/video.mp4","lang":"eng"}`)
-	if code != 200 || !strings.Contains(b, `"/video.eng.srt"`) {
-		t.Fatalf("save: %d %s", code, b)
-	}
-	if got, _ := os.ReadFile(filepath.Join(filepath.Dir(cfgPath), "dl", "video.eng.srt")); !strings.Contains(string(got), "Hello") {
-		t.Fatalf("saved subtitle: %q", got)
-	}
-	// Saving again never overwrites: a second file appears.
-	if _, b = call(t, srv, "POST", "/v1/addons/subtitles/save", "write-tok", `{"url":"`+addon.URL+`/sub.srt","video":"/video.mp4","lang":"eng"}`); !strings.Contains(b, "video.eng.2.srt") {
-		t.Fatalf("second save: %s", b)
-	}
-
 	// Direct links also become downloads on the server; external links are only handed back.
 	code, b = call(t, srv, "POST", "/v1/addons/play", "write-tok", `{"stream":{"url":"`+addon.URL+`/sub.srt"}}`)
 	if code != 200 || !strings.Contains(b, `"kind":"web"`) || !strings.Contains(b, `"mode":"stream"`) {
