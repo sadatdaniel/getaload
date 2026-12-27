@@ -73,11 +73,13 @@ type Manager struct {
 	o    Options
 	kick chan struct{}
 
-	mu    sync.Mutex
-	run   map[string]*runner
-	eng   engine.Engine
-	last  map[string]sample
-	tries map[string]int // automatic retries per failed job (since start; a restart gives a failed job its tries back)
+	mu     sync.Mutex
+	run    map[string]*runner
+	eng    engine.Engine
+	last   map[string]sample
+	shot   []Progress // the last answer of Progress, and when
+	shotAt time.Time
+	tries  map[string]int // automatic retries per failed job (since start; a restart gives a failed job its tries back)
 }
 
 type runner struct {
@@ -406,7 +408,7 @@ func (m *Manager) reconcile(ctx context.Context) error {
 	// runner that just ended can't look like "running but missing" and be started twice.
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	jobs, err := store.ListJobs(m.o.DB)
+	jobs, err := store.ActiveJobs(m.o.DB)
 	if err != nil {
 		return err
 	}
@@ -430,10 +432,6 @@ func (m *Manager) reconcile(ctx context.Context) error {
 		r.mu.Unlock()
 	}
 	for _, j := range jobs {
-		if j.State == "done" {
-			delete(m.tries, j.ID)
-			continue
-		}
 		if j.State == "failed" && j.Want == "running" {
 			m.maybeRetry(j)
 			continue
@@ -532,6 +530,7 @@ func (m *Manager) finish(ctx context.Context, id string, err error) {
 	f := map[string]any{}
 	switch {
 	case err == nil:
+		delete(m.tries, id)
 		f["state"], f["error"] = "done", reason // non-fatal notes, e.g. an archive that could not be unpacked
 	case ctx.Err() != nil && j.Want == "paused":
 		f["state"] = "paused"
@@ -832,6 +831,21 @@ func (m *Manager) seed(ctx context.Context, r *runner, id string, t engine.Torre
 	}
 }
 
+// Idle is true when nothing is downloading or uploading to a cloud (seeding does not count).
+func (m *Manager) Idle() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, r := range m.run {
+		r.mu.Lock()
+		busy := !r.seeding
+		r.mu.Unlock()
+		if busy {
+			return false
+		}
+	}
+	return true
+}
+
 type Progress struct {
 	ID    string  `json:"id"`
 	Done  int64   `json:"done"`
@@ -841,11 +855,15 @@ type Progress struct {
 	Hint  string  `json:"hint,omitempty"` // torrents: why it is slow or stalled
 }
 
-// Progress snapshots the running jobs (for SSE).
+// Progress snapshots the running jobs (for SSE), at most once a second however many people look: counting a big
+// swarm is costly on a small server, and speeds measured over a few milliseconds jump around.
 func (m *Manager) Progress() []Progress {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := time.Now()
+	if now.Sub(m.shotAt) < 900*time.Millisecond && len(m.shot) == len(m.run) {
+		return slices.Clone(m.shot)
+	}
 	out := make([]Progress, 0, len(m.run))
 	for id, r := range m.run {
 		p := Progress{ID: id, Total: -1}
@@ -873,7 +891,8 @@ func (m *Manager) Progress() []Progress {
 		out = append(out, p)
 	}
 	slices.SortFunc(out, func(a, b Progress) int { return strings.Compare(a.ID, b.ID) })
-	return out
+	m.shot, m.shotAt = out, now
+	return slices.Clone(out)
 }
 
 // Open returns a seekable reader for a job's file: the finished file, a growing web download,

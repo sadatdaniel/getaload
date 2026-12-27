@@ -126,6 +126,7 @@ func New(d Deps) (http.Handler, huma.API) {
 	mux := http.NewServeMux()
 	cfg := huma.DefaultConfig("getaload", d.Version)
 	cfg.Components.SecuritySchemes = map[string]*huma.SecurityScheme{"bearer": {Type: "http", Scheme: "bearer"}}
+	cfg.DocsPath = "" // no docs page: it runs scripts from a CDN on the web client's own origin. /openapi.json stays.
 	api := humago.New(mux, cfg)
 	api.UseMiddleware(func(ctx huma.Context, next func(huma.Context)) {
 		need := ""
@@ -154,10 +155,10 @@ func New(d Deps) (http.Handler, huma.API) {
 		}
 	})
 	s.routes(api)
-	mux.HandleFunc("GET /v1/raw/{path...}", s.raw)
-	mux.HandleFunc("GET /v1/jobs/{id}/stream", s.stream)
-	mux.HandleFunc("GET /v1/zip/{path...}", s.zip)
-	mux.HandleFunc("GET /v1/archive/raw/{path...}", s.archiveRaw)
+	mux.HandleFunc("GET /v1/raw/{path...}", s.counted(s.raw))
+	mux.HandleFunc("GET /v1/jobs/{id}/stream", s.counted(s.stream))
+	mux.HandleFunc("GET /v1/zip/{path...}", s.counted(s.zip))
+	mux.HandleFunc("GET /v1/archive/raw/{path...}", s.counted(s.archiveRaw))
 	mux.HandleFunc("GET /v1/addons/proxy", s.addonProxy)
 	ui := webui.Handler(d.Version)
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {

@@ -63,7 +63,7 @@ func newTestServerJobs(t *testing.T) (*httptest.Server, string, *jobs.Manager) {
 	box, _ := secret.Open(filepath.Join(dir, "secret.key"))
 	jm := jobs.New(jobs.Options{DB: db, Downloads: dl, Client: http.DefaultClient, Allowed: reg.Enabled})
 	h, _ := New(Deps{Version: "test", Cfg: cfg, CfgPath: cfgPath, DB: db, FS: f, Providers: reg, Jobs: jm, Limits: limits.New(0, 0), Cookies: ck, Secret: box, GoogleEndpoint: testGoogle,
-		Addons: &addons.Client{HTTP: http.DefaultClient}}) // tests use a local test add-on (loopback)
+		Addons: &addons.Client{HTTP: http.DefaultClient}, Updates: testUpdates}) // tests use a local test add-on (loopback)
 	srv := httptest.NewServer(h)
 	t.Cleanup(func() { srv.Close(); db.Close(); f.Close() })
 	return srv, cfgPath, jm

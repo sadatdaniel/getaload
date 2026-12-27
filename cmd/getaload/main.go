@@ -248,9 +248,9 @@ func serveCmd() *cobra.Command {
 			}
 			return nil
 		})
-		if cfg.Updates.Server != "off" {
-			go checkUpdates(ctx, ups, jm, cfg.Updates.Server == "auto")
-		}
+		ups.Auto.Store(cfg.Updates.Server == "auto")
+		ups.Idle = jm.Idle
+		go ups.Run(ctx, cfg.Updates.Server != "off")
 		mode := tlsMode(cfg)
 		var cert tls.Certificate
 		fp := ""
@@ -1489,33 +1489,6 @@ func toolsCmd() *cobra.Command {
 		}})
 	}
 	return c
-}
-
-// checkUpdates looks for a newer signed release daily. With auto it applies it when no download is
-// running, then restarts; otherwise the app and web UI show "update available".
-func checkUpdates(ctx context.Context, ups *api.Updates, jm *jobs.Manager, auto bool) {
-	t := time.NewTimer(5 * time.Minute)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-		c, err := ups.Check(ctx)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "update check:", err)
-		} else if c.Available && auto && len(jm.Progress()) == 0 {
-			if v, err := ups.Updater.Apply(ctx, ups.Version); err != nil {
-				fmt.Fprintln(os.Stderr, "update:", err)
-			} else if v != ups.Version {
-				fmt.Fprintf(os.Stderr, "update: installed %s, restarting\n", v)
-				ups.Restart()
-				return
-			}
-		}
-		t.Reset(24 * time.Hour)
-	}
 }
 
 func updateCmd() *cobra.Command {

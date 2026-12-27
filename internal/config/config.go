@@ -54,7 +54,7 @@ type Config struct {
 	} `koanf:"jobs"`
 	Updates struct {
 		Tools  string `koanf:"tools"`  // auto (default): install missing helpers and update them daily; off
-		Server string `koanf:"server"` // notify (default): check daily, apply on request; auto: apply when idle; off
+		Server string `koanf:"server"` // auto (default): install signed releases when nothing is running; notify: only say so; off
 		Token  string `koanf:"token"`  // GitHub token while the repo is private (sealed automatically); env GITHUB_TOKEN also works
 	} `koanf:"updates"`
 	Limits struct {
@@ -121,7 +121,7 @@ func defaults() map[string]any {
 		"server.tls":        "auto",
 		"server.httplisten": ":80",
 		"updates.tools":     "auto",
-		"updates.server":    "notify",
+		"updates.server":    "auto",
 		"paths.data":        filepath.Join(home, ".local", "share", "getaload"),
 		"paths.downloads":   filepath.Join(home, "Downloads", "getaload"),
 	}

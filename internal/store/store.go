@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"sort"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -127,8 +128,21 @@ func scanJob(r interface{ Scan(...any) error }) (Job, error) {
 	return j, err
 }
 
+// ListJobs lists every job, newest first, without its resume state (Meta).
 func ListJobs(db *sql.DB) ([]Job, error) {
-	rows, err := db.Query(`SELECT ` + jobCols + ` FROM jobs ORDER BY created DESC`)
+	return queryJobs(db, `SELECT `+listCols+` FROM jobs ORDER BY created DESC`)
+}
+
+// ActiveJobs are the jobs that are not finished, with their resume state: what the job manager works on.
+func ActiveJobs(db *sql.DB) ([]Job, error) {
+	return queryJobs(db, `SELECT `+jobCols+` FROM jobs WHERE state != 'done' ORDER BY created DESC`)
+}
+
+// listCols leaves Meta out: it holds whole .torrent files and segment maps, which no list needs.
+var listCols = strings.Replace(jobCols, "meta", "''", 1)
+
+func queryJobs(db *sql.DB, q string, args ...any) ([]Job, error) {
+	rows, err := db.Query(q, args...)
 	if err != nil {
 		return nil, err
 	}
