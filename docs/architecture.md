@@ -20,6 +20,8 @@ Goal: a server people install once and forget. The approach: **list everything t
 | **Torrent library bug** (like the v2-only panic) | Per release | Engine interface plus `recover()` around engine calls; the job fails, not the server | Our engine tests plus offline swarm tests in CI | Dependabot PRs run the full offline suite; only green updates merge. The interface still allows swapping in libtorrent |
 | Go dependency update breaks something | Per release | Pinned in `go.sum` | CI on every Dependabot PR | Merge only when green; GoReleaser builds only from tags |
 | **Server update is bad** | Rare | Previous binary kept | Health check plus self-test after start | Confirm-after-boot: the marker is still present on the next start → revert (§5.8) |
+| A bad release and automatic updates | Rare | Confirm-after-boot puts the old version back; the release is remembered (`update-failed`) and not tried again by itself | Self-test after start | The next release installs as usual |
+| A server goes silent in the middle of a download | Common | Only that connection | No data for 60 s | Asked again, with back-off |
 | DB migration fails or the binary is downgraded | Rare | Forward-only migrations, each in a transaction | `user_version` newer than the binary → refuse to start | Backup `*.vN.bak` taken before migrating (built) |
 | Config file corrupted or half-written | Rare | Atomic write-then-rename (built) | Parse error at start | Keep `config.yaml.bak` from the last good load (M1) |
 | **Crash or power loss mid-download** | Common | Downloads write to `.part`, final rename only when complete | Startup reconcile | Torrents: `Recheck` unfinished ones (spike finding). HTTP: resume from the segment map in SQLite, verified against Content-Length/ETag |
