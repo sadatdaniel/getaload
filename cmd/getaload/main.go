@@ -262,7 +262,7 @@ func serveCmd() *cobra.Command {
 		}
 		h, _ := api.New(api.Deps{Version: version, Cfg: cfg, CfgPath: cfgPath, DB: db, FS: fsys, Providers: reg, Jobs: jm, Limits: lim, Cookies: ck, Secret: box, Tools: inst, Updates: ups, Fingerprint: fp,
 			Addons: &addons.Client{HTTP: netguard.Client()}})
-		srv := &http.Server{Addr: cfg.Server.Listen, Handler: h, ReadHeaderTimeout: 10 * time.Second}
+		srv := &http.Server{Addr: cfg.Server.Listen, Handler: h, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 		go func() {
 			<-ctx.Done()
 			sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -328,9 +328,9 @@ func tlsMode(cfg *config.Config) string {
 
 // killSwitch returns a gate that closes while the bound interface (e.g. wg0) is down or has no
 // address, so torrent traffic never falls back to the normal connection. nil when not bound to an
-// interface by name.
+// interface by name. An interface that does not exist yet (the VPN starts after the server) counts as down.
 func killSwitch(bind string) func() string {
-	if _, err := net.InterfaceByName(bind); bind == "" || err != nil {
+	if bind == "" || net.ParseIP(bind) != nil {
 		return nil
 	}
 	return func() string {
@@ -403,7 +403,11 @@ func loadBlocklist(ctx context.Context, src string, bl *engine.Blocklist) {
 // newEngine builds the torrent engine from the torrent provider settings (scope §5.9).
 func newEngine(cfg *config.Config, lim *limits.Limits, bl *engine.Blocklist) (engine.Engine, error) {
 	bind := settingStr(cfg, "torrent", "bind", "")
-	if ifc, err := net.InterfaceByName(bind); err == nil { // an interface name such as wg0
+	if bind != "" && net.ParseIP(bind) == nil { // an interface name such as wg0
+		ifc, err := net.InterfaceByName(bind)
+		if err != nil {
+			return nil, fmt.Errorf("interface %s: %w", bind, err)
+		}
 		addrs, _ := ifc.Addrs()
 		if len(addrs) == 0 {
 			return nil, fmt.Errorf("interface %s has no address (VPN down?)", bind)

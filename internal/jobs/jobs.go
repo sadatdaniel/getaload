@@ -336,7 +336,8 @@ func (m *Manager) Cancel(id string, deleteFiles bool) error {
 		}
 	}
 	unfinished := j.State != "done" && j.State != "seeding"
-	if (deleteFiles || (unfinished && j.Kind != "torrent")) && j.Path != "" {
+	// A copy's path is the local file it uploads, not something it made: removing the copy never touches it.
+	if j.Kind != "copy" && (deleteFiles || (unfinished && j.Kind != "torrent")) && j.Path != "" {
 		root, err := os.OpenRoot(m.o.Downloads)
 		if err != nil {
 			return err
@@ -705,6 +706,12 @@ func (m *Manager) runTorrent(ctx context.Context, r *runner, j store.Job) error 
 			return fmt.Errorf("no peers found: metadata did not arrive within %v", m.o.MetadataTimeout)
 		}
 	}
+	// The torrent's own name becomes its place on disk. One that is not a plain name (".", "..", "a/../b") would
+	// point this job, and a later "delete files", at the user's whole folder or somebody else's.
+	if n := t.Name(); n != filepath.Base(n) || !filepath.IsLocal(n) || n == "." {
+		t.Drop(false)
+		return fmt.Errorf("invalid name in the torrent: %q", n)
+	}
 	var total int64
 	for _, f := range t.Files() {
 		total += f.Length
@@ -749,7 +756,7 @@ func (m *Manager) runTorrent(ctx context.Context, r *runner, j store.Job) error 
 			store.SetJob(m.o.DB, j.ID, map[string]any{"done": t.Stats().Completed})
 			var paths []string
 			for _, f := range t.Files() {
-				paths = append(paths, f.Path)
+				paths = append(paths, path.Join(userDir(j.User), f.Path))
 			}
 			if m.o.LearnTrackers && !t.Private() {
 				store.LearnTrackers(m.o.DB, publicTrackers(ownTrackers), true)
