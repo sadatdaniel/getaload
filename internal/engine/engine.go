@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -192,6 +193,9 @@ func New(o Options) (Engine, error) {
 	cfg.Seed = !o.NoUpload
 	cfg.NoDefaultPortForwarding = !o.UPnP // UPnP is opt-in (scope §5.9)
 	cfg.DisableUTP = o.NoUTP
+	// WebTorrent talks WebRTC: it opens its own sockets on every address of the machine (and sends the private ones to
+	// the tracker), past the bound address, the proxy, the blocklist and the address guard.
+	cfg.DisableWebtorrent = true
 	if o.NoIPv6 {
 		cfg.DisableIPv6 = true
 	}
@@ -225,6 +229,15 @@ func New(o Options) (Engine, error) {
 		d := &net.Dialer{Timeout: 30 * time.Second, Control: o.Control}
 		cfg.HTTPDialContext = d.DialContext
 		cfg.TrackerDialContext = d.DialContext
+	}
+	if ip := net.ParseIP(o.ListenHost); ip != nil {
+		// Trackers, web seeds and .torrent links leave from the bound (VPN) address too, not only peers.
+		d := &net.Dialer{Timeout: 30 * time.Second, Control: o.Control, LocalAddr: &net.TCPAddr{IP: ip}}
+		cfg.HTTPDialContext = d.DialContext
+		cfg.TrackerDialContext = d.DialContext
+		cfg.TrackerListenPacket = func(network, _ string) (net.PacketConn, error) {
+			return net.ListenPacket(network, net.JoinHostPort(o.ListenHost, "0"))
+		}
 	}
 	if o.DHTBootstrap != nil {
 		boot := o.DHTBootstrap
@@ -260,6 +273,13 @@ func New(o Options) (Engine, error) {
 		cfg.NoDHT, cfg.DisableUTP = true, true
 		cfg.HTTPProxy = http.ProxyURL(u)
 		cfg.HTTPDialContext, cfg.TrackerDialContext = nil, nil // they would block a LAN proxy; the proxy decides
+		cfg.TrackerListenPacket = func(string, string) (net.PacketConn, error) {
+			return nil, errors.New("UDP is off: it cannot go through the proxy")
+		}
+		// Answering peers here would show who is behind the proxy: no accepting, and the port is only on loopback.
+		cfg.AcceptPeerConnections = false
+		cfg.ListenHost = func(string) string { return "127.0.0.1" }
+		cfg.DisableIPv4, cfg.DisableIPv6 = false, true
 	}
 	cl, err := torrent.NewClient(cfg)
 	if err != nil {
@@ -309,6 +329,9 @@ func (e *engine) AddIn(b []byte, dir string) (_ Torrent, isNew bool, err error) 
 			return nil, false, err
 		}
 	}
+	if e.noUDPTrackers { // before the torrent is added: it announces at once
+		spec.Trackers = withoutUDP(spec.Trackers)
+	}
 	dataDir := e.dataDir
 	if dir != "" && dir != e.dataDir {
 		dataDir = dir
@@ -327,11 +350,7 @@ func (e *engine) AddIn(b []byte, dir string) (_ Torrent, isNew bool, err error) 
 		e.dirs[t.InfoHash().HexString()] = dataDir
 		e.mu.Unlock()
 	}
-	tt := e.wrap(t)
-	if tt.noUDP {
-		tt.SetTrackers(tt.Trackers()) // drops udp:// trackers in proxy mode
-	}
-	return tt, isNew, nil
+	return e.wrap(t), isNew, nil
 }
 
 func (e *engine) Get(infohash string) (Torrent, bool) {
@@ -728,21 +747,19 @@ func (t *tor) Trackers() [][]string {
 
 func (t *tor) SetTrackers(tiers [][]string) {
 	if t.noUDP {
-		var kept [][]string
-		for _, tier := range tiers {
-			var k []string
-			for _, u := range tier {
-				if !strings.HasPrefix(u, "udp:") {
-					k = append(k, u)
-				}
-			}
-			if len(k) > 0 {
-				kept = append(kept, k)
-			}
-		}
-		tiers = kept
+		tiers = withoutUDP(tiers)
 	}
 	t.t.ModifyTrackers(tiers)
+}
+
+func withoutUDP(tiers [][]string) (kept [][]string) {
+	for _, tier := range tiers {
+		tier = slices.DeleteFunc(slices.Clone(tier), func(u string) bool { return strings.HasPrefix(strings.ToLower(u), "udp") })
+		if len(tier) > 0 {
+			kept = append(kept, tier)
+		}
+	}
+	return kept
 }
 
 // PrioritizeEnds fetches a file's first and last pieces first: players read the container index
