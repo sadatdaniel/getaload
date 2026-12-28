@@ -57,7 +57,10 @@ func (s *server) orphans(ctx context.Context) (*fsapi.FS, cleanupOut, error) {
 		rel := strings.TrimPrefix(p.Path, "/")
 		owned := false
 		for _, j := range jobs {
-			if j.Path != "" && (rel == j.Path+".part" || strings.HasPrefix(rel, j.Path+"/")) {
+			// yt-dlp names its file itself, so an unfinished video job has no path yet: what changed since it was added
+			// may be its own.
+			writing := j.Path == "" && j.State != "done" && p.ModTime.Unix() >= j.Created
+			if writing || (j.Path != "" && (rel == j.Path || rel == j.Path+".part" || strings.HasPrefix(rel, j.Path+"/"))) {
 				owned = true
 				break
 			}

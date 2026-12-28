@@ -1,10 +1,7 @@
 # Deploying getaload
 
 Two first-class ways to run it: the **native binary** with systemd (VPS, home server, Raspberry Pi)
-or **Docker**. Both give the same server, API, web panel and CLI.
-
-> While the repository is private, release downloads and the Docker image need your GitHub login.
-> The commands for that case are marked *private repo*.
+or **Docker**. Both give the same server, API, web client and CLI.
 
 ## 1. Native install (Linux with systemd)
 
@@ -13,13 +10,6 @@ Needs `tar`, `sha256sum` and `openssl` (preinstalled on most distributions) and 
 
 ```sh
 curl -fsSL https://github.com/sadatdaniel/getaload/releases/latest/download/install.sh | sudo sh
-```
-
-*Private repo*, on a machine with the GitHub CLI logged in:
-
-```sh
-gh release download -R sadatdaniel/getaload -p '*' -D /tmp/getaload
-sudo sh /tmp/getaload/install.sh --from /tmp/getaload
 ```
 
 The installer verifies the release signature and checksum, creates a `getaload` system user, installs
@@ -67,9 +57,6 @@ docker compose exec getaload getaload user add NAME    # the first user; asks fo
 docker compose exec getaload getaload connect          # address, fingerprint and the ports to open
 ```
 
-*Private repo*: log in once with a GitHub token that has `read:packages`:
-`echo <token> | docker login ghcr.io -u <github-user> --password-stdin`.
-
 The image (amd64, arm64, armv7) contains ffmpeg, yt-dlp, rclone and deno. The helper tools are
 copied into the `data` volume on the first start and update themselves daily there; update the
 server itself by pulling the new image: `docker compose pull && docker compose up -d`.
@@ -110,8 +97,8 @@ scripts and server-wide settings: once users exist they no longer reach anyone's
 
 | Port | Protocol | For |
 |---|---|---|
-| 5623 (or `--port`) | TCP | Web panel and API (`lan`) |
-| 443, 80 | TCP | Web panel and API, certificate challenges (`domain`) |
+| 5623 (or `--port`) | TCP | Web client and API (`lan`) |
+| 443, 80 | TCP | Web client and API, certificate challenges (`domain`) |
 | 42069 | TCP and UDP | Torrent peers (optional but much faster when open) |
 
 **Oracle Cloud** needs two steps, because both the cloud network and the instance block ports:
@@ -148,19 +135,24 @@ torrent, all on the machine itself, no internet).
   cookies.txt from a private browser window signed in to the site (close it right after), and import it in the
   app under Settings, **Site sign-ins**. Each user has their own; only their downloads use them (stored
   encrypted, sent only over HTTPS). Use a spare account.
-- **Torrents through a VPN**: set Settings → torrent → *bind* to the VPN interface (e.g. `wg0`);
-  torrents stop while it is down (kill switch). Or set a SOCKS5 proxy.
+- **Torrents through a VPN**: `sudo getaload config set providers.torrent.settings.bind wg0` (the VPN's
+  interface), then `sudo systemctl restart getaload`. Peers and
+  trackers use only that address, and torrents stop while it is down (kill switch). Or set `providers.torrent.settings.socks5`
+  to `host:port`: then DHT and
+  UDP are off and no port is open. Both are for torrents only: web and video downloads use the normal connection. Names
+  of trackers are looked up with the server's own DNS, so point that at the VPN too.
 - **Speed limits**: Settings → Speed limits, or `getaload limits --down 10M --up 2M`.
 
 ## 6. Updates
 
-- Server: checks daily and shows "update available" (`updates.server: notify`). Apply with
-  `getaload update apply` or the button in Settings; it restarts and rolls back by itself if the new
-  version fails to start. `auto` installs updates when no download is running.
+- Server and web client (they are one program): when someone opens the web client, and once a day, the server looks for a
+  new release. If nothing is downloading, uploading or playing, it installs it and the page opens again in the new
+  version, about a minute later. Releases are signed; one that does not start is replaced by the previous version and not
+  tried again by itself. Switch it off in Settings, Server, or with `getaload config set updates.server notify` (only say
+  so) or `off`; by hand: `sudo getaload update apply`. Docker: pull the new image instead.
+- Android app: looks once a day and shows a notice; Android asks before it installs.
 - Helper tools: updated daily (`updates.tools: auto`), checksum-verified, previous copy kept
   (`getaload tools rollback yt-dlp`).
-- While the repository is private, the server needs a GitHub token to see releases:
-  `getaload config set updates.token <token>` (sealed automatically on the next start) or `GITHUB_TOKEN`.
 
 ## 7. Configuration and files
 

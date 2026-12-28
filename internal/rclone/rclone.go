@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -107,6 +108,7 @@ func (r Runner) Copy(ctx context.Context, rem Remote, src, dst string, move bool
 			lastErr = l.Msg
 		}
 	}
+	io.Copy(io.Discard, stderr) // same as for yt-dlp: never leave the pipe unread
 	if err := cmd.Wait(); err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()

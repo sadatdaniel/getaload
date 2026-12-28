@@ -218,20 +218,7 @@ func DeviceUser(db *sql.DB, tokenHash string) (string, error) {
 
 // ListJobsOf lists one user's jobs.
 func ListJobsOf(db *sql.DB, userID string) ([]Job, error) {
-	rows, err := db.Query(`SELECT `+jobCols+` FROM jobs WHERE user_id = ? ORDER BY created DESC`, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	jobs := []Job{}
-	for rows.Next() {
-		j, err := scanJob(rows)
-		if err != nil {
-			return nil, err
-		}
-		jobs = append(jobs, j)
-	}
-	return jobs, rows.Err()
+	return queryJobs(db, `SELECT `+listCols+` FROM jobs WHERE user_id = ? ORDER BY created DESC`, userID)
 }
 
 // Prefs and SetPrefs hold a user's own settings (JSON object), e.g. their add-ons.

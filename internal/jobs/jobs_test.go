@@ -236,7 +236,7 @@ func swarmFixture(t *testing.T) ([]byte, []byte) {
 		peer := make([]byte, 6)
 		copy(peer, net.ParseIP("127.0.0.1").To4())
 		binary.BigEndian.PutUint16(peer[4:], uint16(seeder.LocalPort()))
-		b, _ := bencode.Marshal(map[string]any{"interval": 60, "peers": string(peer)})
+		b, _ := bencode.Marshal(map[string]any{"interval": 2, "peers": string(peer)})
 		w.Write(b)
 	}))
 	t.Cleanup(tracker.Close)
