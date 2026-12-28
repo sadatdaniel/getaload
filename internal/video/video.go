@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -257,6 +258,7 @@ func (r Runner) Download(ctx context.Context, url, choice string, opt Options, d
 			file = strings.TrimPrefix(line, "DMNFILE ")
 		}
 	}
+	io.Copy(io.Discard, out) // the scanner stops at a line over its limit; an unread pipe would block yt-dlp forever
 	if err := cmd.Wait(); err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()

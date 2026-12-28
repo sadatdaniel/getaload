@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/fstest"
 )
@@ -38,6 +39,9 @@ func TestFullAppAndLite(t *testing.T) {
 	}
 	if w := get(h, "/", nil); w.Header().Get("Cross-Origin-Embedder-Policy") != "credentialless" {
 		t.Fatalf("the app is cross-origin isolated (threads): %v", w.Header())
+	}
+	if csp := get(h, "/", nil).Header().Get("Content-Security-Policy"); !strings.Contains(csp, "connect-src 'self' blob:") {
+		t.Fatalf("dropped and picked files are read through blob: URLs: %q", csp)
 	}
 	if w := get(h, "/some/route", nil); w.Body.String() != "full app" {
 		t.Fatalf("app routes get index.html: %q", w.Body.String())

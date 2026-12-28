@@ -29,6 +29,9 @@ func TestConfirmAfterBoot(t *testing.T) {
 	if b, _ := os.ReadFile(exe); string(b) != "old" {
 		t.Fatalf("binary is %q", b)
 	}
+	if u.Failed() != "v1.1.0" {
+		t.Fatalf("the broken release must be remembered, got %q", u.Failed())
+	}
 	if rb, _ := u.Boot(); rb {
 		t.Fatal("rolled back again with no pending update")
 	}

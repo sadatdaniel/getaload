@@ -263,14 +263,22 @@ func TestWriteErrorIsReported(t *testing.T) {
 	}
 	root := t.TempDir()
 	userDir := filepath.Join(root, "users", "u1")
-	for _, blocked := range []string{"film.bin", "film.bin.part"} { // works as root too, unlike chmod
-		os.MkdirAll(filepath.Join(userDir, blocked, "x"), 0o755)
+	block := func() { // works as root too, unlike chmod
+		for _, blocked := range []string{"film.bin", "film.bin.part"} {
+			os.MkdirAll(filepath.Join(userDir, blocked, "x"), 0o755)
+		}
 	}
+	block()
+	if _, _, err := newEngine(t, root).AddIn(mi.Bytes(), userDir); err == nil {
+		t.Fatal("a blocked place must be refused when the torrent is added")
+	}
+	os.RemoveAll(userDir)
 	leecher := newEngine(t, root)
 	lt, _, err := leecher.AddIn(mi.Bytes(), userDir)
 	if err != nil {
 		t.Fatal(err)
 	}
+	block() // and one that gets in the way later is reported
 	lt.(*tor).t.AddClientPeer(seeder.cl)
 	lt.Start()
 	deadline := time.Now().Add(20 * time.Second)
