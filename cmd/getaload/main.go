@@ -656,7 +656,11 @@ func call(method, path string, in, out any) error {
 	if srvToken != "" {
 		req.Header.Set("Authorization", "Bearer "+srvToken)
 	}
-	resp, err := httpClient(30 * time.Second).Do(req)
+	timeout := 30 * time.Second
+	if method != "GET" {
+		timeout = 11 * time.Minute // updates, tool installs and copies answer when they are done; the server stops after 10
+	}
+	resp, err := httpClient(timeout).Do(req)
 	if err != nil {
 		return err
 	}
