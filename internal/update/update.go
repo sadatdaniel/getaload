@@ -77,6 +77,14 @@ type marker struct {
 	Attempts int    `json:"attempts"`
 }
 
+func (u Updater) badPath() string { return filepath.Join(u.DataDir, "update-failed") }
+
+// Failed is the release that was rolled back because it did not start ("" = none).
+func (u Updater) Failed() string {
+	b, _ := os.ReadFile(u.badPath())
+	return string(b)
+}
+
 func (u Updater) markerPath() string { return filepath.Join(u.DataDir, "update-pending.json") }
 
 func (u Updater) exe() (string, error) {
@@ -150,6 +158,9 @@ func (u Updater) Boot() (rolledBack bool, err error) {
 			return false, fmt.Errorf("rollback to %s failed: %w", m.From, err)
 		}
 		os.Remove(u.markerPath())
+		if m.To != "" { // automatic updates must not try the same broken release again and again
+			os.WriteFile(u.badPath(), []byte(m.To), 0o600)
+		}
 		return true, nil
 	}
 	m.Attempts++

@@ -87,8 +87,11 @@ func TestEngine(t *testing.T) {
 	if sw := lt.Swarm(); sw.Peers != 1 || sw.Availability < 1 {
 		t.Fatalf("swarm with one seeder: %+v", sw)
 	}
-	if ps := lt.Peers(); len(ps) != 1 || ps[0].Progress != 1 {
+	if ps := lt.Peers(); len(ps) != 1 || ps[0].Progress != 1 || ps[0].Received == 0 {
 		t.Fatalf("peers: %+v", ps)
+	}
+	if ps := lt.Peers(); len(ps) != 1 || ps[0].DownRate != 0 { // all received: the speed now is 0, not the average
+		t.Fatalf("peer speed after the download: %+v", ps)
 	}
 	lt.SetTrackers([][]string{{"http://tracker.invalid/announce"}})
 	if tr := lt.Trackers(); len(tr) != 1 || tr[0][0] != "http://tracker.invalid/announce" {
