@@ -149,6 +149,7 @@ type Subtitle struct {
 	URL   string `json:"url"`
 	Lang  string `json:"lang"`
 	Label string `json:"label,omitempty"`
+	File  string `json:"subtitleFileName,omitempty"` // OpenSubtitles: names the release it was made for
 	Addon string `json:"addon,omitempty"`
 }
 

@@ -38,8 +38,10 @@ type jobOut struct {
 }
 
 func (s *server) jobRoutes(api huma.API) {
-	huma.Register(api, op("add-job", "POST", "/v1/jobs", "write",
-		"Add a download: URL, magnet link or .torrent (base64). Re-adding a known torrent returns the existing job with 200"),
+	add := op("add-job", "POST", "/v1/jobs", "write",
+		"Add a download: URL, magnet link or .torrent (base64). Re-adding a known torrent returns the existing job with 200")
+	add.MaxBodyBytes = 32 << 20 // torrents with many pieces have .torrent files of several MB
+	huma.Register(api, add,
 		func(ctx context.Context, in *struct{ Body jobs.AddRequest }) (*jobOut, error) {
 			in.Body.User = userOf(ctx)
 			j, existed, err := s.Jobs.Add(in.Body)

@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -66,14 +67,15 @@ func HashToken(tok string) string {
 
 type server struct {
 	Deps
-	mu       sync.Mutex
-	tokens   map[string]string // token hash → scope
-	cfgMtime time.Time
-	signin   signIns
-	checked  time.Time
-	addon    addonState
-	userFS   map[string]*fsapi.FS // each user's folder, opened once
-	login    loginLimit
+	mu           sync.Mutex
+	tokens       map[string]string // token hash → scope
+	cfgMtime     time.Time
+	signin       signIns
+	checked      time.Time
+	addon        addonState
+	subtitlesOff atomic.Bool
+	userFS       map[string]*fsapi.FS // each user's folder, opened once
+	login        loginLimit
 }
 
 func (s *server) scope(authz string) string {
@@ -124,6 +126,7 @@ func New(d Deps) (http.Handler, huma.API) {
 	mux := http.NewServeMux()
 	cfg := huma.DefaultConfig("getaload", d.Version)
 	cfg.Components.SecuritySchemes = map[string]*huma.SecurityScheme{"bearer": {Type: "http", Scheme: "bearer"}}
+	cfg.DocsPath = "" // no docs page: it runs scripts from a CDN on the web client's own origin. /openapi.json stays.
 	api := humago.New(mux, cfg)
 	api.UseMiddleware(func(ctx huma.Context, next func(huma.Context)) {
 		need := ""
@@ -152,10 +155,10 @@ func New(d Deps) (http.Handler, huma.API) {
 		}
 	})
 	s.routes(api)
-	mux.HandleFunc("GET /v1/raw/{path...}", s.raw)
-	mux.HandleFunc("GET /v1/jobs/{id}/stream", s.stream)
-	mux.HandleFunc("GET /v1/zip/{path...}", s.zip)
-	mux.HandleFunc("GET /v1/archive/raw/{path...}", s.archiveRaw)
+	mux.HandleFunc("GET /v1/raw/{path...}", s.counted(s.raw))
+	mux.HandleFunc("GET /v1/jobs/{id}/stream", s.counted(s.stream))
+	mux.HandleFunc("GET /v1/zip/{path...}", s.counted(s.zip))
+	mux.HandleFunc("GET /v1/archive/raw/{path...}", s.counted(s.archiveRaw))
 	mux.HandleFunc("GET /v1/addons/proxy", s.addonProxy)
 	ui := webui.Handler(d.Version)
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
@@ -241,6 +244,7 @@ func (s *server) routes(api huma.API) {
 	s.cleanupRoutes(api)
 	s.addonRoutes(api)
 	s.addonProxyRoutes(api)
+	s.subtitleRoutes(api)
 	s.adminRoutes(api)
 
 	sse.Register(api, op("events", "GET", "/v1/events", "read", "Live progress of running jobs (server-sent events, every second)"),

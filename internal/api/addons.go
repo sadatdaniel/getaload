@@ -5,9 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"path"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -73,6 +71,11 @@ func (s *server) installed(ctx context.Context) []addons.Addon {
 	s.addon.mu.Lock()
 	urls = slices.DeleteFunc(urls, func(u string) bool { return slices.Contains(s.addon.disabled, u) || slices.Contains(s.addon.phone, u) })
 	s.addon.mu.Unlock()
+	return s.loadAddons(ctx, urls)
+}
+
+// loadAddons returns those whose manifests load, in order.
+func (s *server) loadAddons(ctx context.Context, urls []string) []addons.Addon {
 	out := make([]addons.Addon, len(urls))
 	ok := make([]bool, len(urls))
 	var wg sync.WaitGroup
@@ -114,6 +117,32 @@ func parallel[T, R any](items []T, f func(T) (R, bool)) []R {
 		}
 	}
 	return out
+}
+
+// searchCatalogs asks every catalog that supports search.
+func (s *server) searchCatalogs(ctx context.Context, adds []addons.Addon, q string) []catalogRow {
+	type job struct {
+		a addons.Addon
+		c addons.Catalog
+	}
+	var jobs []job
+	for _, a := range adds {
+		for _, c := range a.Manifest.Catalogs {
+			// Search catalogs may require "search"; any other required extra can't be filled here.
+			if c.Supports("search") && !slices.ContainsFunc(c.Required(), func(r string) bool { return r != "search" }) {
+				jobs = append(jobs, job{a, c})
+			}
+		}
+	}
+	rows := parallel(jobs, func(j job) (catalogRow, bool) {
+		metas, err := s.Addons.Catalog(ctx, j.a, j.c.Type, j.c.ID, [][2]string{{"search", q}})
+		return catalogRow{Addon: j.a.Manifest.Name, Type: j.c.Type, ID: j.c.ID, Name: j.c.Name, Metas: metas},
+			err == nil && len(metas) > 0
+	})
+	if rows == nil {
+		rows = []catalogRow{}
+	}
+	return rows
 }
 
 func (s *server) needAddons() error {
@@ -312,28 +341,7 @@ func (s *server) addonRoutes(api huma.API) {
 			if err := s.needAddons(); err != nil {
 				return nil, err
 			}
-			type job struct {
-				a addons.Addon
-				c addons.Catalog
-			}
-			var jobs []job
-			for _, a := range s.installed(ctx) {
-				for _, c := range a.Manifest.Catalogs {
-					// Search catalogs may require "search"; any other required extra can't be filled here.
-					if c.Supports("search") && !slices.ContainsFunc(c.Required(), func(r string) bool { return r != "search" }) {
-						jobs = append(jobs, job{a, c})
-					}
-				}
-			}
-			rows := parallel(jobs, func(j job) (catalogRow, bool) {
-				metas, err := s.Addons.Catalog(ctx, j.a, j.c.Type, j.c.ID, [][2]string{{"search", in.Q}})
-				return catalogRow{Addon: j.a.Manifest.Name, Type: j.c.Type, ID: j.c.ID, Name: j.c.Name, Metas: metas},
-					err == nil && len(metas) > 0
-			})
-			if rows == nil {
-				rows = []catalogRow{}
-			}
-			return body(rows), nil
+			return body(s.searchCatalogs(ctx, s.installed(ctx), in.Q)), nil
 		})
 
 	huma.Register(api, op("addons-meta", "GET", "/v1/addons/meta", "read", "Details of a title (and its episodes) from the first add-on that has them"),
@@ -373,38 +381,6 @@ func (s *server) addonRoutes(api huma.API) {
 				return st, err == nil
 			})
 			out := []addons.Stream{}
-			for _, l := range lists {
-				out = append(out, l...)
-			}
-			return body(out), nil
-		})
-
-	huma.Register(api, op("addons-subtitles", "GET", "/v1/addons/subtitles", "read", "Subtitles for a title from every add-on that offers them"),
-		func(ctx context.Context, in *struct {
-			Type      string `query:"type" required:"true"`
-			ID        string `query:"id" required:"true"`
-			VideoSize int64  `query:"videoSize"`
-			VideoHash string `query:"videoHash"`
-			Filename  string `query:"filename"`
-		}) (*struct{ Body []addons.Subtitle }, error) {
-			if err := s.needAddons(); err != nil {
-				return nil, err
-			}
-			extra := [][2]string{{"videoHash", in.VideoHash}, {"filename", in.Filename}}
-			if in.VideoSize > 0 {
-				extra = append(extra, [2]string{"videoSize", strconv.FormatInt(in.VideoSize, 10)})
-			}
-			var with []addons.Addon
-			for _, a := range s.installed(ctx) {
-				if a.Handles("subtitles", in.Type, in.ID) {
-					with = append(with, a)
-				}
-			}
-			lists := parallel(with, func(a addons.Addon) ([]addons.Subtitle, bool) {
-				l, err := s.Addons.Subtitles(ctx, a, in.Type, in.ID, extra)
-				return l, err == nil
-			})
-			out := []addons.Subtitle{}
 			for _, l := range lists {
 				out = append(out, l...)
 			}
@@ -464,63 +440,6 @@ func (s *server) addonRoutes(api huma.API) {
 			j = own(j)
 			out.Job = &j
 			return body(out), nil
-		})
-
-	huma.Register(api, op("addons-subtitle-save", "POST", "/v1/addons/subtitles/save", "write",
-		"Download a subtitle from an add-on and save it next to a video (never overwrites)"),
-		func(ctx context.Context, in *struct {
-			Body struct {
-				URL   string `json:"url" minLength:"8"`
-				Video string `json:"video" minLength:"1" doc:"the video's path in the download folder"`
-				Lang  string `json:"lang,omitempty"`
-			}
-		}) (*struct{ Body map[string]string }, error) {
-			if err := s.needAddons(); err != nil {
-				return nil, err
-			}
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, in.Body.URL, nil)
-			if err != nil || (req.URL.Scheme != "https" && req.URL.Scheme != "http") {
-				return nil, huma.Error400BadRequest("invalid subtitle URL")
-			}
-			req.Header.Set("User-Agent", addons.UserAgent)
-			resp, err := s.Addons.HTTP.Do(req)
-			if err != nil {
-				return nil, huma.Error502BadGateway(err.Error())
-			}
-			defer resp.Body.Close()
-			data, err := io.ReadAll(io.LimitReader(resp.Body, 5<<20))
-			if err != nil || resp.StatusCode != http.StatusOK || len(data) == 0 {
-				return nil, huma.Error502BadGateway("could not download the subtitle")
-			}
-			ext := strings.ToLower(path.Ext(req.URL.Path))
-			if ext != ".vtt" && ext != ".ass" && ext != ".ssa" && ext != ".sub" {
-				ext = ".srt"
-			}
-			lang := strings.Trim(strings.Map(func(r rune) rune {
-				if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '-' {
-					return r
-				}
-				return -1
-			}, in.Body.Lang), "-")
-			f, err := s.fs(ctx)
-			if err != nil {
-				return nil, err
-			}
-			video := "/" + strings.TrimPrefix(in.Body.Video, "/")
-			stem := strings.TrimSuffix(video, path.Ext(video))
-			if lang != "" {
-				stem += "." + lang
-			}
-			for i := 0; i < 50; i++ {
-				p := stem + ext
-				if i > 0 {
-					p = stem + "." + strconv.Itoa(i+1) + ext
-				}
-				if err := f.WriteNew(p, data); err == nil {
-					return body(map[string]string{"path": p}), nil
-				}
-			}
-			return nil, huma.Error409Conflict("no free subtitle file name next to the video")
 		})
 }
 
