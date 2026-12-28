@@ -1,6 +1,6 @@
 module github.com/sadatdaniel/getaload
 
-go 1.26.12
+go 1.27.5
 
 require (
 	code.dny.dev/ssrf v0.3.0

@@ -130,14 +130,21 @@ func Run(ctx context.Context) []Check {
 			return "", err
 		}
 		lt.Start()
-		select {
-		case <-lt.Done():
-		case <-time.After(30 * time.Second):
-			return "", fmt.Errorf("incomplete after 30s: %d/%d bytes", lt.Stats().Completed, len(data))
-		case <-ctx.Done():
-			return "", ctx.Err()
+		// On a busy machine the first connection can time out, and trackers are otherwise asked again only after a minute.
+		retry := time.NewTicker(3 * time.Second)
+		defer retry.Stop()
+		for deadline := time.After(30 * time.Second); ; {
+			select {
+			case <-lt.Done():
+				return verify(filepath.Join(tdir, "sample.bin"), sum)
+			case <-retry.C:
+				lt.Reannounce()
+			case <-deadline:
+				return "", fmt.Errorf("incomplete after 30s: %d/%d bytes", lt.Stats().Completed, len(data))
+			case <-ctx.Done():
+				return "", ctx.Err()
+			}
 		}
-		return verify(filepath.Join(tdir, "sample.bin"), sum)
 	})
 	return out
 }

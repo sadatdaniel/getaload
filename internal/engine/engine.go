@@ -73,6 +73,7 @@ type Torrent interface {
 	StreamOff(fileIndex int) // back to standard: pieces parked by StreamWindow download normally again
 	// Reader for one file; reading and seeking move download priority (stream mode).
 	Reader(index int) io.ReadSeekCloser
+	Reannounce() // ask the trackers for peers now, whatever interval they gave
 	Drop(deleteData bool) error
 }
 
@@ -809,6 +810,8 @@ func (t *tor) StreamWindow(i int, window int64) {
 
 // StreamOff undoes StreamWindow when a download switches back to standard mode: every incomplete piece of the
 // file returns to normal priority, so the rest downloads rarest-first again.
+func (t *tor) Reannounce() { t.t.Reannounce() }
+
 func (t *tor) StreamOff(i int) {
 	b, e, ok := t.fileRange(i)
 	if !ok || !t.parked.Swap(false) {

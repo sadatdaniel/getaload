@@ -114,7 +114,11 @@ func (e *env) stop() {
 func waitState(t *testing.T, m *Manager, id, want string, d time.Duration) store.Job {
 	t.Helper()
 	deadline := time.Now().Add(d)
-	for {
+	for n := 1; ; n++ {
+		// On a busy machine a torrent's first connection can time out, and trackers are asked again only after a minute.
+		if tor, err := m.torrentOf(id); err == nil && n%150 == 0 {
+			tor.Reannounce()
+		}
 		j, err := m.Get(id)
 		if err != nil {
 			t.Fatal(err)
@@ -236,7 +240,7 @@ func swarmFixture(t *testing.T) ([]byte, []byte) {
 		peer := make([]byte, 6)
 		copy(peer, net.ParseIP("127.0.0.1").To4())
 		binary.BigEndian.PutUint16(peer[4:], uint16(seeder.LocalPort()))
-		b, _ := bencode.Marshal(map[string]any{"interval": 2, "peers": string(peer)})
+		b, _ := bencode.Marshal(map[string]any{"interval": 60, "peers": string(peer)})
 		w.Write(b)
 	}))
 	t.Cleanup(tracker.Close)
