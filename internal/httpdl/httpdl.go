@@ -53,9 +53,14 @@ type Options struct {
 	OnSave      func(State)   // called every SaveEvery and when Run returns
 	Limiter     *rate.Limiter // global download limit shared with other jobs; nil = unlimited
 	SaveEvery   time.Duration
+	// StallTimeout: a connection that sends nothing for this long is dropped and asked again; default 60 s.
+	StallTimeout time.Duration
 }
 
-var errRestart = errors.New("slow connection restarted")
+var (
+	errRestart = errors.New("slow connection restarted")
+	errStalled = errors.New("the server stopped sending")
+)
 
 var (
 	ErrChanged = errors.New("the file on the server changed; restart the download")
@@ -129,8 +134,12 @@ func SanitizeName(s string) string {
 		}
 		return r
 	}, strings.TrimSpace(s))
-	if len(s) > 200 {
-		s = s[:200]
+	if len(s) > 200 { // keep the extension, and never cut a character in half
+		ext := path.Ext(s)
+		if len(ext) > 20 {
+			ext = ""
+		}
+		s = strings.ToValidUTF8(s[:200-len(ext)], "") + ext
 	}
 	if s == "" || s == "." || s == ".." {
 		return "download"
@@ -166,7 +175,10 @@ func New(st State, partFile string, o Options) *Download {
 		o.Retries = 8
 	}
 	if o.SaveEvery <= 0 {
-		o.SaveEvery = 2 * time.Second
+		o.SaveEvery = 5 * time.Second
+	}
+	if o.StallTimeout <= 0 {
+		o.StallTimeout = time.Minute
 	}
 	d := &Download{st: st, file: partFile, o: o}
 	if !st.Ranges || st.Size < 0 {
@@ -241,6 +253,17 @@ func (d *Download) Run(ctx context.Context) error {
 		return err
 	}
 	defer f.Close()
+	// What the state calls done must be in the file. A partial file that was deleted or cut short means starting over;
+	// trusting the state would fill the gaps with zeros and call it finished.
+	if fi, err := f.Stat(); err != nil {
+		return err
+	} else if d.st.Ranges && fi.Size() != d.st.Size && d.Completed() > 0 {
+		d.mu.Lock()
+		for _, s := range d.segs {
+			s.Done = 0
+		}
+		d.mu.Unlock()
+	}
 	if d.st.Size > 0 {
 		if err := f.Truncate(d.st.Size); err != nil { // sparse preallocation
 			return err
@@ -248,6 +271,7 @@ func (d *Download) Run(ctx context.Context) error {
 	}
 	defer func() {
 		if d.o.OnSave != nil {
+			f.Sync()
 			d.o.OnSave(d.State())
 		}
 	}()
@@ -263,7 +287,10 @@ func (d *Download) Run(ctx context.Context) error {
 				case <-ctx.Done():
 					return
 				case <-t.C:
-					d.o.OnSave(d.State())
+					// On disk first, then on record: after a power cut the record never claims bytes that were lost.
+					if st := d.State(); f.Sync() == nil {
+						d.o.OnSave(st)
+					}
 				}
 			}
 		}()
@@ -398,6 +425,17 @@ func retryable(code int) bool {
 
 // stream copies one HTTP response into the segment until it ends or the segment was shortened by a split.
 func (d *Download) stream(ctx context.Context, f *os.File, s *seg, pos, end int64) (progressed bool, err error) {
+	// A server can go silent without closing the connection: give up on this request after StallTimeout without data.
+	parent := ctx
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stall := time.AfterFunc(d.o.StallTimeout, cancel)
+	defer stall.Stop()
+	defer func() {
+		if err != nil && ctx.Err() != nil && parent.Err() == nil {
+			err = errStalled
+		}
+	}()
 	req, err := newReq(ctx, d.st.URL, d.o.Header)
 	if err != nil {
 		return false, err
@@ -427,6 +465,15 @@ func (d *Download) stream(ctx context.Context, f *os.File, s *seg, pos, end int6
 	default:
 		return false, HTTPError{resp.StatusCode}
 	}
+	if resp.StatusCode == http.StatusPartialContent && d.st.Ranges {
+		// Some caches and proxies answer with another part, or a file of another size: never write that.
+		var from, to, size int64
+		if n, _ := fmt.Sscanf(resp.Header.Get("Content-Range"), "bytes %d-%d/%d", &from, &to, &size); n != 3 || from != pos {
+			return false, ErrNoRange
+		} else if size != d.st.Size {
+			return false, ErrChanged
+		}
+	}
 
 	reqStart, got := time.Now(), int64(0)
 	d.mu.Lock()
@@ -436,6 +483,7 @@ func (d *Download) stream(ctx context.Context, f *os.File, s *seg, pos, end int6
 	for {
 		n, rerr := resp.Body.Read(buf)
 		if n > 0 {
+			stall.Stop() // the time spent below (the speed limit, a slow disk) is ours, not the server's
 			d.mu.Lock()
 			if s.End >= 0 && int64(n) > s.End-pos {
 				n = int(s.End - pos) // the tail was handed to another connection
@@ -489,6 +537,7 @@ func (d *Download) stream(ctx context.Context, f *os.File, s *seg, pos, end int6
 		if rerr != nil {
 			return progressed, rerr
 		}
+		stall.Reset(d.o.StallTimeout)
 	}
 }
 

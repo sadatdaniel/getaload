@@ -44,7 +44,7 @@ docker compose -f compose.dev.yaml run --rm test go vet ./...
 ```
 docs/              scope.md (spec + decisions §17 + verified facts §19), STATUS.md (progress, next step),
                    architecture.md (breakage map, self-healing rules), engine-spike.md (torrent evidence),
-                   benchmark.md (downloader vs aria2c)
+                   benchmark.md (downloader vs aria2c), audit-2026-12.md (findings, network map)
 cmd/getaload/           the one binary: `serve` + CLI (cobra); unbuilt commands are stubs naming their milestone
 internal/api       huma /v1 API, token scopes read<write<admin, SSE, signed /v1/raw streaming
 internal/config    koanf: flags > env GETALOAD_* > file > defaults; atomic Set
