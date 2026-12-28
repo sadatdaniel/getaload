@@ -20,7 +20,7 @@ jobs:
       - uses: dominikh/staticcheck-action@9716614d4101e79b4340dd97b10e54d68234e431 # v1.4.1
         with: { install-go: false }
       - name: known vulnerabilities in the code we reach
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./cmd/... ./internal/...
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./cmd/... ./internal/...
       # Tests never touch the public network (loopback peers, DHT off), same as locally.
       # spike/ is a manual evidence suite (timing-sensitive under -race on small runners)
       - name: third-party licences (no GPL/AGPL linked)

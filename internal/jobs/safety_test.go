@@ -67,7 +67,7 @@ func seedNamed(t *testing.T, name string, data []byte) []byte {
 	tracker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		peer := append(net.ParseIP("127.0.0.1").To4(), 0, 0)
 		binary.BigEndian.PutUint16(peer[4:], uint16(seeder.LocalPort()))
-		b, _ := bencode.Marshal(map[string]any{"interval": 2, "peers": string(peer)})
+		b, _ := bencode.Marshal(map[string]any{"interval": 60, "peers": string(peer)})
 		w.Write(b)
 	}))
 	t.Cleanup(tracker.Close)
