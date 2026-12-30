@@ -217,6 +217,7 @@ type loginOut struct {
 type deviceOut struct {
 	Name    string `json:"name"`
 	Current bool   `json:"current,omitempty" doc:"the device making this request"`
+	Used    int64  `json:"used,omitempty" doc:"when it was last used, to the hour (Unix time)"`
 }
 
 func (s *server) me(ctx context.Context) (store.User, error) {
@@ -374,11 +375,15 @@ func (s *server) userRoutes(api huma.API) {
 			if err != nil {
 				return nil, err
 			}
+			used, err := store.DevicesUsed(s.DB, me.ID)
+			if err != nil {
+				return nil, err
+			}
 			cur := HashToken(bearer(in.Authorization))
 			out := []deviceOut{}
 			for _, t := range cfg.Auth.Tokens {
 				if n, ok := strings.CutPrefix(t.Name, devicePrefix(me.ID)); ok {
-					out = append(out, deviceOut{n, t.Hash == cur})
+					out = append(out, deviceOut{n, t.Hash == cur, used[t.Hash]})
 				}
 			}
 			return body(out), nil

@@ -119,6 +119,16 @@ func TestUsers(t *testing.T) {
 	if u, _ := DeviceUser(db, "tokhash"); u != a.ID {
 		t.Fatalf("rebind: %q", u)
 	}
+	// "Last used" moves along when the device is used, but not on every request.
+	lastUsed := func() int64 { m, _ := DevicesUsed(db, a.ID); return m["tokhash"] }
+	now := time.Now().Unix()
+	for _, c := range []struct{ was, want int64 }{{now - 60, now - 60}, {now - 7200, now}} {
+		db.Exec("UPDATE device_users SET bound = ?", c.was)
+		DeviceUser(db, "tokhash")
+		if got := lastUsed(); got < c.want || got > c.want+5 {
+			t.Fatalf("last used %d s ago shows %d s ago", now-c.was, now-got)
+		}
+	}
 	if err := SetPref(db, b.ID, "fav", []byte(`["x"]`)); err != nil {
 		t.Fatal(err)
 	}

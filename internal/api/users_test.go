@@ -231,7 +231,7 @@ func TestUsersAreSeparate(t *testing.T) {
 
 	// Devices: list, sign one out.
 	a2, _ := login(t, srv, "Alice", "1111", "tv")
-	if _, body := call(t, srv, "GET", "/v1/devices", a, ""); !strings.Contains(body, `"laptop","current":true`) || !strings.Contains(body, `"tv"`) {
+	if _, body := call(t, srv, "GET", "/v1/devices", a, ""); !strings.Contains(body, `"laptop","current":true,"used":`) || !strings.Contains(body, `"tv","used":`) {
 		t.Fatalf("devices: %s", body)
 	}
 	if code, _ := call(t, srv, "DELETE", "/v1/devices/tv", a, ""); code != 204 {

@@ -206,14 +206,38 @@ func UnbindDevice(db *sql.DB, tokenHash string) error {
 	return err
 }
 
-// DeviceUser returns the user a device acts as ("" if it has not chosen one).
+// DeviceUser returns the user a device acts as ("" if it has not chosen one), and notes that the device was used: the
+// column "bound" starts as the time of signing in and moves along, at most once an hour (this runs on every request).
 func DeviceUser(db *sql.DB, tokenHash string) (string, error) {
 	var id string
-	err := db.QueryRow(`SELECT user_id FROM device_users WHERE token_hash = ?`, tokenHash).Scan(&id)
+	var used int64
+	err := db.QueryRow(`SELECT user_id, bound FROM device_users WHERE token_hash = ?`, tokenHash).Scan(&id, &used)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
+	if now := time.Now().Unix(); err == nil && now-used > 3600 {
+		db.Exec(`UPDATE device_users SET bound = ? WHERE token_hash = ?`, now, tokenHash) // only a date to show
+	}
 	return id, err
+}
+
+// DevicesUsed is when each of a user's devices (by token hash) was last used, to the hour.
+func DevicesUsed(db *sql.DB, userID string) (map[string]int64, error) {
+	rows, err := db.Query(`SELECT token_hash, bound FROM device_users WHERE user_id = ?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int64{}
+	for rows.Next() {
+		var h string
+		var t int64
+		if err := rows.Scan(&h, &t); err != nil {
+			return nil, err
+		}
+		out[h] = t
+	}
+	return out, rows.Err()
 }
 
 // ListJobsOf lists one user's jobs.
