@@ -580,6 +580,7 @@ Ordered so that nothing is built twice. Each phase can be released on its own.
 **Phase 0: Quick repairs (S each, in the existing screens)**
 **P-01 signing out, first** · P-04 invitation stays · P-02 this device first, readable names · S-01 lost connection · the order Downloads, Files, Media, Settings · natural order when playing a folder (1, 2, 10) · D-01 Retry (without the planned time) · D-02 keep the link · N-02 Back · F-02 Move to… and Copy to… on touch · D-07 already added · D-09 states and time left · M-03 message size · N-04 path · sign-in cursor and T-02 · T-01 menu height on touch.
 *Result: the critical points are gone, without a redesign.*
+**Built on 2026-12-30** (not released yet), except addresses for the web (N-01), which come with phase 1. Left for the phase that rebuilds the place: signing out all other devices at once and cut files shown paler (phase 3 and N-03), the time of the next automatic try (phase 2), messages that stay while the mouse is on them and sheets instead of menus on touch (phase 1).
 
 **Phase 1: Foundation (L)**
 The separation in section I · size classes (R-01) · addresses for the web (N-01) · shared messages, menus, sheets and error sentences (M-03, T-01, D-08, R-03) · rail on tablets · person menu (N-03) · settings by group (P-03).
