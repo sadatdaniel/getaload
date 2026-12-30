@@ -23,7 +23,7 @@ Direction from the owner (2026-12-30): the web client follows web conventions, A
 
 ### What already works well (keep it)
 
-- Three clear places: Downloads, Media, Files. People don't have to learn torrent terms to use them.
+- Three clear places: Downloads, Files, Media. People don't have to learn torrent terms to use them.
 - Lists appear at once from the last visit and then refresh.
 - One position per video across devices, and "Continue watching".
 - Files on a computer: click, Ctrl and Shift, double-click, drag, F2, Del, Ctrl+C, X and V all behave like a desktop file manager.
@@ -54,7 +54,7 @@ These rules decide every screen. A new screen that follows them needs no further
 
 ### The same on both platforms
 
-1. **Same places, same names, same order:** Downloads, Media, Files, (Discover,) Settings.
+1. **Same places, same names, same order:** Downloads, Files, Media, (Discover,) Settings. (Order decided by the owner: Media comes after the file manager.)
 2. **Same words for the same state:** Downloading, Waiting, Getting details, Paused, Needs attention, Finished, Sharing. Never an internal word.
 3. **Click or tap opens the obvious thing.** A finished video plays, a finished file opens, a running download shows its details, a folder opens. (Files on a computer keeps click = select, double-click = open.)
 4. **Every problem has a sentence and a button.** What happened, in plain words, and the one action that helps. The technical text is one step away, under Details.
@@ -100,6 +100,9 @@ Why a header and not a sidebar on the web: there are only four or five places, s
 
 ![Tablet: navigation rail, list and details side by side](ux-audit/new-tablet.jpg)
 *Tablet.*
+
+![Media: folder by folder, and everything in a folder plays in order](ux-audit/new-media.jpg)
+*Media, web and phone.*
 
 They are sketches of layout and behaviour. The real screens keep the existing icons, type and colours.
 
@@ -240,10 +243,19 @@ Size: S = small and local, M = one screen or feature, L = several parts. "Verifi
 
 ### Media and player
 
-**M-01 · Medium · Both · M · Media is a plain list of file names**
-- **Now:** newest first, one column on every screen, music and videos mixed, seasons as single files. (run)
-- **Change:** filter Videos / Music, sort, group by folder ("River Stories · Season 1 · 8 episodes"), several columns on wide screens. Preview pictures later, since the server has to make them.
-- **Where:** `library.dart`.
+**M-01 · High · Both · M · Media doesn't work in folders, and a series doesn't play through**
+- **Now:** one long list of file names, newest first, music and videos mixed. (run) Playing in sequence exists, with gaps: the order is purely alphabetical, so "Episode 10" comes before "Episode 2"; it stops at the end of a folder, so Season 2 doesn't follow Season 1; and a finished episode leaves Continue watching without offering the next one. (code)
+- **Change (owner's idea, 2026-12-30):** Media shows what can be played **folder by folder**, and everything in a folder plays one after another.
+  - One entry per folder with media, with a play button that starts where you are. Opening it shows its files in order.
+  - Numbers count as numbers: 1, 2, 10.
+  - Folders that differ only by a number (Season 1, Season 2, Disc 1, Disc 2) form one entry and play through. Other folders end where they end, so one film never starts another by itself.
+  - At the end of a file the player shows "Up next: Episode 4" for a few seconds, with Play now and Stop. The existing setting still switches this off.
+  - Continue watching offers the next episode after a finished one, on every device.
+  - Watched files keep a tick instead of being forgotten.
+  - Filter Videos / Music, search across all folders, several columns on wide screens.
+- **Media appears once there is something to play**, like Discover appears with add-ons.
+- **Limits:** the length of a video is only known after it was opened once, so other rows show the size. Preview pictures come later, since the server has to make them. No ratings, posters or descriptions from the internet: that is a different product.
+- **Where:** `library.dart`, the playlist in `media.dart`, the end of a file in `player.dart`, watch positions in `watch.dart`. The server's list of media is enough.
 
 **M-02 · Low · Both · S · Small things in the player and options**
 - "Stats for nerds" takes a place in the phone's top bar and shortens the title: move it into Playback.
@@ -347,7 +359,7 @@ Size: S = small and local, M = one screen or feature, L = several parts. "Verifi
 | **Sign in** | Names to choose from, 4-digit PIN | Cursor in the PIN field, signs in on the fourth digit | QR code (Android) | "Another server" (web) |
 | **Downloads** | Rows with icon, name, progress | Click opens; Retry; plain errors | Summary, filters, details, Clear finished, time left | Big add panel, download order in the menu (moves to details) |
 | **Add** | Several links at once, asking for video options, remembered choices | Web: one line. Android: sheet | "Already in your downloads" | "Drop here" text on touch screens |
-| **Media** | Continue watching, search | Groups, sorting, columns | Videos / Music | Floating button (web) |
+| **Media** (after Files) | Continue watching, search | Folder by folder, plays in order through all seasons | Next episode, ticks, Videos / Music | Floating button (web) |
 | **Files** | Selection, shortcuts, dragging, archives as folders | Path, table on the web, selection bar | Sorting, search, dates, Copy to…, Undo | Cut and Copy on touch |
 | **Player** | Everything important | Stats into Playback | – | – |
 | **Discover** | Rows of posters, sources in plain words | Own address per title (web), size classes | – | – |
@@ -450,14 +462,14 @@ Switching devices works well for watching (same position everywhere) and for dow
 | Keeps downloading when nobody is connected | A real strength | Say so (S-01) |
 | Has file selection, priorities, trackers and limits | Unused | Show them (D-04, S-03) |
 
-Only two small additions to the server are needed for everything up to phase 4: the time of the next try, and the QR code in `connect`.
+Only two small additions to the server are needed for the whole plan except the last phase: the time of the next try, and the QR code in `connect`.
 
 ## H. Roadmap
 
 Ordered so that nothing is built twice. Each phase can be released on its own.
 
 **Phase 0: Quick repairs (S each, in the existing screens)**
-S-01 lost connection · D-01 Retry (without the planned time) · D-02 keep the link · N-02 Back · F-02 Move to… and Copy to… on touch · D-07 already added · D-09 states and time left · M-03 message size · N-04 path · sign-in cursor and T-02 · T-01 menu height on touch.
+S-01 lost connection · the order Downloads, Files, Media, Settings · natural order when playing a folder (1, 2, 10) · D-01 Retry (without the planned time) · D-02 keep the link · N-02 Back · F-02 Move to… and Copy to… on touch · D-07 already added · D-09 states and time left · M-03 message size · N-04 path · sign-in cursor and T-02 · T-01 menu height on touch.
 *Result: the critical points are gone, without a redesign.*
 
 **Phase 1: Foundation (L)**
@@ -470,17 +482,20 @@ New list, filters, summary, Clear finished (D-03, D-05, D-06, D-10) · details w
 **Phase 3: Files (M)**
 Table, sorting, search, dates (F-03, F-04) · selecting on touch (F-01) · Undo (F-05, first part) · S-02 words · S-04 storage.
 
-**Phase 4: Android (L)**
+**Phase 4: Media (M)**
+Folder by folder, playing in order through a series, next episode, ticks (M-01) · M-02. It reuses the lists of phase 3.
+
+**Phase 5: Android (L)**
 Saving to the phone in the background (A-01) · notifications (A-02) · QR code (A-03).
 
-**Phase 5: Refinement (M)**
-Media (M-01) · speed limits (S-03) · keyboard help and focus (T-03, T-04) · M-02 · preview pictures and a trash on the server, if still wanted.
+**Phase 6: Refinement (S)**
+Speed limits (S-03) · keyboard help and focus (T-03, T-04) · preview pictures and a trash on the server, if still wanted.
 
 | Priority | Findings |
 |---|---|
 | Critical | N-01, N-02, D-01, D-02, S-01 |
-| High | N-03, D-03, D-04, D-05, D-06, D-07, D-08, F-01, F-02, F-03, M-03, T-01, T-02, A-01, R-01, R-02 |
-| Medium | N-04, D-09, D-10, F-04, F-05, M-01, S-02, S-03, S-04, T-03, T-04, A-02, A-03, R-03 |
+| High | N-03, D-03, D-04, D-05, D-06, D-07, D-08, F-01, F-02, F-03, M-01, M-03, T-01, T-02, A-01, R-01, R-02 |
+| Medium | N-04, D-09, D-10, F-04, F-05, S-02, S-03, S-04, T-03, T-04, A-02, A-03, R-03 |
 | Low | M-02 |
 
 **Dependencies:** phase 2 and 3 need phase 1. D-04 before D-06's right-hand panel. A-02 needs the notification permission that A-01 introduces. F-01 before removing Cut and Copy from touch menus.
