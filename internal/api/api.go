@@ -74,6 +74,7 @@ type server struct {
 	checked      time.Time
 	addon        addonState
 	subtitlesOff atomic.Bool
+	convert      atomic.Bool          // playback.convert
 	userFS       map[string]*fsapi.FS // each user's folder, opened once
 	login        loginLimit
 }
@@ -156,6 +157,7 @@ func New(d Deps) (http.Handler, huma.API) {
 	})
 	s.routes(api)
 	mux.HandleFunc("GET /v1/raw/{path...}", s.counted(s.raw))
+	mux.HandleFunc("GET /v1/play/{path...}", s.counted(s.play))
 	mux.HandleFunc("GET /v1/jobs/{id}/stream", s.counted(s.stream))
 	mux.HandleFunc("GET /v1/zip/{path...}", s.counted(s.zip))
 	mux.HandleFunc("GET /v1/archive/raw/{path...}", s.counted(s.archiveRaw))
@@ -242,6 +244,7 @@ func (s *server) routes(api huma.API) {
 	s.archiveRoutes(api)
 	s.portRoutes(api)
 	s.cleanupRoutes(api)
+	s.playRoutes(api)
 	s.addonRoutes(api)
 	s.addonProxyRoutes(api)
 	s.subtitleRoutes(api)

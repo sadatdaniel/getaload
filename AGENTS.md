@@ -56,6 +56,7 @@ internal/jobs      crash-only job manager: DB holds desired state, reconcile loo
 internal/selftest  offline end-to-end checks behind `getaload doctor --selftest`
 internal/webui     browser clients: the full Flutter web app at / (embedded by the release from getaload_app at
                    internal/webui/APP_VERSION via scripts/webapp.sh; never committed) and the light Preact panel at /lite/
+internal/playback  repackages videos for browsers with ffmpeg (fragmented MP4, one process per viewer)
 internal/video, cookies, gdrive, rclone, acme, tlsutil, secret, extract, limits, update: one concern each
 scripts/           install.sh (signed-release installer) and test-install.sh (runs in CI)
 test/acme/         isolated Pebble ACME issuance test (sh test/acme/run.sh)

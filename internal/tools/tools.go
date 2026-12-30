@@ -19,7 +19,7 @@ type Tool struct {
 var known = []Tool{
 	{Name: "yt-dlp", Features: "video sites (YouTube and others)", Managed: true},
 	{Name: "deno", Features: "YouTube formats (yt-dlp JS challenges)", Managed: true},
-	{Name: "ffmpeg", Features: "merging separate video and audio streams"},
+	{Name: "ffmpeg", Features: "merging separate video and audio streams, watching any video in a browser"},
 	{Name: "rclone", Features: "Google Drive and other drive destinations", Managed: true},
 }
 

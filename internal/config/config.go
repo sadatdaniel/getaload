@@ -74,6 +74,10 @@ type Config struct {
 	Subtitles struct {
 		Off bool `koanf:"off"`
 	} `koanf:"subtitles"`
+	// Watching in a browser. Repackaging and sound conversion are always on (cheap); converting pictures is not.
+	Playback struct {
+		Convert bool `koanf:"convert"`
+	} `koanf:"playback"`
 }
 
 type Token struct {

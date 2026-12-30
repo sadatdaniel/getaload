@@ -326,7 +326,7 @@ Notes on tier 3:
 
 - In-app WebView login that captures cookies on Android.
 - yt-dlp playlists, subtitles, and chapter handling.
-- ffmpeg fallback transcoding (HLS) for files players cannot play directly.
+- ffmpeg fallback transcoding for files browsers cannot play directly (built 2026-12-30, without HLS, see §17).
 - WebDAV endpoint, thumbnails, and search in the folder API.
 - Multiple servers in the app.
 - Web UI polish.
@@ -581,6 +581,7 @@ Open-core: open-source the server and CLI, keep the paid Android app closed.
 | Links from other apps (Android Share, magnet, .torrent) only fill the Downloads page; a download starts when the person says so, so another app can never start one | Decided (2026-12-27) |
 | App: no uploads to the server; the only way in is a queued download (link, magnet, video page, .torrent). File manager works on what the server downloaded | Decided by the owner (2026-10-11) |
 | App player: media_kit (libmpv, LGPL dynamic) for tracks, dual subtitles, hwdec, buffer, codecs. Notifications only while the app runs (no push). App UI tested on Flutter web | Decided by the owner (2026-10-11) |
+| Browser playback: the browser gets the file itself when it can play it, else a fragmented MP4 made by ffmpeg on the fly (picture copied, sound to AAC stereo), fed through MediaSource by `web/stream.js`; a seek outside the buffer starts ffmpeg again at that point. One stateless request per viewer instead of HLS: no segment files, no sessions, no keyframe index. Converting the picture (H.264, `playback.convert`) is the owner's switch, off by default | Built 2026-12-30 (owner asked after HEVC errors in Firefox; design agreed earlier in STATUS) |
 | Android: Kotlin + Compose with a DocumentsProvider; notifications through UnifiedPush/ntfy | Proposed, decide at M4 |
 
 ## 18. Build order (handoff to Claude Code)
@@ -626,3 +627,6 @@ Answers to "verify" items, checked 2026-10-10 against the projects' own pages. R
 | Flutter web accessibility layer (2026-10-15) | With `ensureSemantics()` on, taps can reach widgets as semantic taps without a pointer-down event, so logic keyed on pointer events (e.g. a double-click guard) must not depend on one arriving | The Files double-click guard only counts taps with a fresh pointer press |
 | anacrolix tracker interval (2026-12-28, v1.66.2) | A tracker is never asked again within a minute (`minAnnounceInterval`), whatever interval it answers; `Torrent.Reannounce` asks right away. A peer whose first connection times out is forgotten until the next announce | The self-test and the torrent job tests ask again every 3 s; a shorter interval in a fake tracker does nothing |
 | Go 1.27 (2026-12-28, 1.27.5) | `Response.Body.Close` reads on in the background only for answers of at most 256 KiB or unknown size (max 256 KiB, 50 ms) and `Close` does not wait; `encoding/json` runs on the v2 code with new error texts. Data of v0.3.0 opens unchanged with a 1.27 build, and the other way round | No code change needed; govulncheck must be 1.11.0 or newer (1.1.4 crashes on 1.27 code) |
+| Browser codecs (2026-12-30, Firefox 160 and Chrome 159 on Windows, own test files) | Both play H.264 in MP4 and MKV, and play files with AC3, E-AC3 or DTS sound silently without any error. AVI and TS fail. Firefox claims HEVC support and then fails with "Utility MF Media Engine CDM only support for media engine playback" plus an AbortError from `play()`; Chrome plays HEVC with a graphics card | Ask ffprobe for the codecs instead of waiting for errors; treat `isTypeSupported` as a hint |
+| ffmpeg fragmented MP4 from the middle of a file (2026-12-30, 7.1) | `-ss T -noaccurate_seek -copyts -start_at_zero` with `-movflags +frag_discont+negative_cts_offsets` keeps the original times (start at the full picture before T, sound within 0.05 s). TS has no index and starts after T | Start 10 s earlier for containers without an index |
+| media_kit on the web (2026-12-30, 1.2.6) | While another file is opened the video has size 0, Flutter takes it off the page and the browser pauses it, so "next file" could start paused | `getaloadKeepPlaying` in web/stream.js plays on unless someone asked for the pause |

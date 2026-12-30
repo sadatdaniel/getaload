@@ -142,6 +142,10 @@ torrent, all on the machine itself, no internet).
   UDP are off and no port is open. Both are for torrents only: web and video downloads use the normal connection. Names
   of trackers are looked up with the server's own DNS, so point that at the VPN too.
 - **Speed limits**: Settings → Speed limits, or `getaload limits --down 10M --up 2M`.
+- **Watching in a browser**: browsers play fewer formats than the apps, so the server repackages the rest while you watch
+  (needs ffmpeg, which the installer adds). Video a browser cannot decode, such as HEVC in Firefox or old DivX files,
+  has to be converted: switch that on with Settings → Server → Convert videos for browsers, or
+  `sudo getaload config set playback.convert true` and a restart. It keeps the processor busy while someone watches.
 
 ## 6. Updates
 
