@@ -2,6 +2,8 @@
 
 Date: 2026-12-30. State examined: app v0.3.1 and server v0.3.2 (code finished, release pending). **No code was changed for this audit.** Implementation starts only after the owner approves the roadmap (section H).
 
+A second pass on the same day looked again with fresh eyes: first-time users, every settings page and dialog, Discover, 28 window sizes with a build that reports overflows, and shared computers. Its results are worked in; it added a sixth critical finding (P-01).
+
 Direction from the owner (2026-12-30): the web client follows web conventions, Android follows Android conventions, both have to make sense to their own users, the code stays clean and separated, and the design is decided here as one consistent system. This replaces the rule of 2026-10-12 (desktop-style menus everywhere, no bottom sheets). Colours, type, icons and the general look stay as they are.
 
 ## Contents
@@ -10,6 +12,7 @@ Direction from the owner (2026-12-30): the web client follows web conventions, A
 - [B. The design system in one page](#b-the-design-system-in-one-page)
 - [C. User journeys, now and proposed](#c-user-journeys-now-and-proposed)
 - [D. Findings](#d-findings)
+- [Information architecture](#information-architecture)
 - [E. Screen by screen](#e-screen-by-screen)
 - [F. Responsive design](#f-responsive-design)
 - [G. Consistency, web behaviour and the server's part](#g-consistency-web-behaviour-and-the-servers-part)
@@ -29,18 +32,19 @@ Direction from the owner (2026-12-30): the web client follows web conventions, A
 - Files on a computer: click, Ctrl and Shift, double-click, drag, F2, Del, Ctrl+C, X and V all behave like a desktop file manager.
 - Settings: a topic list on phones, a sidebar with the page beside it on wide screens. It is the one screen that already adapts properly.
 - The player, on phones and on computers.
-- Large system text: at 175 % nothing overflowed on Downloads, Files and Settings.
+- **Nothing overflows.** Five pages on 28 window sizes, and the dialogs and settings pages on the hardest ones (320 × 568, phones held sideways, text at 200 %), without a single layout error.
 - Speed: 5,000 videos and 300 finished downloads stay smooth (longest pause 94 ms on a mid-range laptop).
 
-### The five biggest problems
+### The six biggest problems
 
 | # | Problem | Finding |
 |---|---|---|
-| 1 | **When the server can't be reached, Downloads says nothing.** The old numbers stay on screen as if they were live. | S-01 |
-| 2 | **A failed download can't be retried from where it failed.** Its menu offers "Pause". | D-01 |
-| 3 | **The web client isn't a website yet.** One address for everything, Back leaves the site or changes a page you can't see, refresh loses your place. | N-01, N-02 |
-| 4 | **Touch users can't do what mouse users can.** No selecting several files, and "Cut" and "Copy" lead nowhere because there is no way to paste. | F-01, F-02 |
-| 5 | **One layout for all sizes.** On a small phone the "Add a download" panel takes 72 % of the usable screen; on an ultrawide monitor the app uses 35 % of the width. | D-05, R-01, R-02 |
+| 1 | **Signing out doesn't hide anything.** On a shared computer the next person presses Back and sees the previous person's files. | P-01 |
+| 2 | **When the server can't be reached, Downloads says nothing.** The old numbers stay on screen as if they were live. | S-01 |
+| 3 | **A failed download can't be retried from where it failed.** Its menu offers "Pause". | D-01 |
+| 4 | **The web client isn't a website yet.** One address for everything, Back leaves the site or changes a page you can't see, refresh loses your place. | N-01, N-02 |
+| 5 | **Touch users can't do what mouse users can.** No selecting several files, and "Cut" and "Copy" lead nowhere because there is no way to paste. | F-01, F-02 |
+| 6 | **One layout for all sizes.** On a small phone the "Add a download" panel takes 72 % of the usable screen; on an ultrawide monitor the app uses 35 % of the width. | D-05, R-01, R-02 |
 
 ![Phone today: the add panel fills the screen; the current folder is not visible in the path; a dense mouse-style menu](ux-audit/now-phone.jpg)
 *Phone today. Left: one download visible on a 360 × 640 screen. Middle: this is the folder "Season 1", but the path stops at "River Stories". Right: menu rows 34 px high.*
@@ -124,11 +128,52 @@ Counted in clicks or taps, from the screen where the need arises.
 | **Come back to a page (web)** | Refresh or a bookmark always opens Downloads | The same page opens |
 | **Sign in (web)** | Name → click the PIN field → 4 digits → Sign in | Name → 4 digits. The field has the cursor, the fourth digit signs in |
 
+| **Add a household member** | Settings → Server control → Add a person → name, PIN → Save. Then the address to tell them flashes by in a message. **5** | Settings → People → Add → name, PIN → Save. A card stays, with address, name and Copy. **5**, but nothing to remember |
+| **Sign out (web)** | Settings → Your devices → find your own row among similar names → Sign out → Sign out. **5** | Name at the top right → Sign out. **2** |
+| **Finish a season** | Season 1 ends, playback stops; go back, open Season 2, start it. **4** | It goes on by itself. **0** |
+
+### New and returning users
+
+| | First time | Every day |
+|---|---|---|
+| **What they need** | Where do I put the link, what happens then, where is my file | Continue watching, is it done yet, add one more |
+| **Good today** | One field, plain words, no account to create | Lists appear at once, positions are remembered |
+| **Missing today** | Files and Media are simply empty and don't say what fills them (P-05). A new member sees settings that lead nowhere (P-03) | Nothing says from outside that something finished (D-10). Finished downloads pile up (D-06) |
+| **Change** | Each empty page says in one sentence what comes here, with the button that starts it. No tour, no pop-ups: the product is small enough to explain itself | Numbers on the navigation, Continue at the top of Media, Clear finished |
+
 Safety steps that stay: confirming a permanent delete, comparing the server's certificate, and pressing Download after another app shared a link (so no app can start a download by itself).
 
 ## D. Findings
 
 Size: S = small and local, M = one screen or feature, L = several parts. "Verified" says how it was checked: **run** = seen in the running product, **code** = read in the source.
+
+### People, devices and settings
+
+**P-01 · Critical · Both · S · Signing out leaves everything visible**
+- **Now:** after "Sign out", pressing Back shows Settings as before, and Files with all folder names. The browser keeps four saved lists with file names, and they appear again after a reload, under a banner. (run)
+- **Problem:** the product promises that everyone in the household is strictly separate. On a shared computer this breaks that promise. Files can't be opened any more, but their names can be read.
+- **Change:** signing out forgets the sign-in, the saved lists and the watch history on this device, and replaces the whole page with the sign-in, so there is nothing to go back to. The same when the server no longer accepts the device and someone else signs in.
+- **Where:** `_signOutDevice` in `users.dart`, `servers.dart`, `forgetServer` in `settings.dart` (exists, but only runs when another person signs in).
+- **Until it is fixed:** use a private window on shared computers.
+
+**P-02 · High · Both · S · You can't recognise your own devices**
+- **Now:** "Browser 6337", "Browser 9a32", "Browser 976d"… in no order, without a date; this device is somewhere in the list. Each browser visit after clearing data adds one. In testing, the wrong device was signed out twice. (run)
+- **Change:** this device first; names people understand ("Firefox on Windows", "Pixel 9"); "last used yesterday"; "Sign out all others".
+- **Where:** `deviceName` in `servers.dart`, `users.dart`; the server adds the date of last use.
+
+**P-03 · High · Both · M · Settings that lead nowhere**
+- **Now:** ten topics for everyone. For a member without server control, three of them are dead ends: "The owner has switched Google Drive off.", "Switched on and off by a device with server control", and "With a code from sudo getaload admin on the server". People to add are hidden under "Server control". (run)
+- **Change:** three groups by whom they concern: This device, You, Server. The server group shows its pages only with server control; everyone else sees one row with the version. See [Information architecture](#information-architecture).
+- **Where:** `_topics` in `settings_screen.dart`.
+
+**P-04 · High · Both · S · Inviting someone depends on a message that disappears**
+- **Now:** after adding a person, a message says "Sam can now sign in on their own phone: server https://…, their name and this PIN" and is gone after four seconds. (code)
+- **Change:** the dialog stays and shows address, name and a Copy button; later the QR code (A-03).
+- **Where:** `_addUser` in `users.dart`.
+
+**P-05 · Medium · Both · S · Empty pages don't help**
+- **Now:** Files: "This folder is empty". Media: a search field above "No videos or music on this server yet." (run)
+- **Change:** Files at the top level: "Your finished downloads appear here." with **Add a download**. Media is hidden until there is something to play (M-01). Search fields appear when there is something to search.
 
 ### Navigation
 
@@ -214,6 +259,12 @@ Size: S = small and local, M = one screen or feature, L = several parts. "Verifi
 - **Now:** nothing outside the page shows that downloads are running or finished. The tab title is always "GetALoad". (run)
 - **Change:** a number on Downloads in the navigation; web tab title "43 % · 4 downloads"; Android notification, see A-02.
 
+**D-11 · Medium · Both · M · The torrent dialog asks the wrong questions**
+- **Now:** four switches: "Fetch pieces in order (stream mode)", "Extract zip/rar/7z", "Copy to Google Drive" (also when Drive isn't connected), "Otherwise the server's seeding policy applies". What is inside the torrent isn't shown. (run)
+- **Problem:** it asks how, before saying what. The one thing people do want to decide, which files, is missing.
+- **Change:** name, size and the files with ticks; "Play while downloading" if there is a video; the rest under More options, remembered as today. Drive only when it is connected. "Stop sharing when done" instead of seeding.
+- **Where:** `_TorrentDialog` in `add.dart`; the server's existing check of a link has to accept a torrent file as well.
+
 ### Files
 
 **F-01 · High · Android and touch · M · You can't select several files**
@@ -241,6 +292,12 @@ Size: S = small and local, M = one screen or feature, L = several parts. "Verifi
 - **Change:** Undo for moving and renaming now. A trash on the server later (kept 7 days, emptied earlier when space is low).
 - **Trade-off:** a trash uses disk space on small servers, so it stays last on the roadmap.
 
+**F-06 · Medium · Android · S · Files on the phone are filed under Downloads**
+- **Now:** what was saved to the phone is a second tab inside Downloads ("On this phone"). (code)
+- **Problem:** someone looking for a file looks in Files.
+- **Change:** Files gets two places at the top: On the server, On this phone. Running transfers to the phone appear in Downloads like all others, with their own icon.
+- **Where:** `DownloadsView` in `main.dart`, `phone.dart`.
+
 ### Media and player
 
 **M-01 · High · Both · M · Media doesn't work in folders, and a series doesn't play through**
@@ -262,6 +319,11 @@ Size: S = small and local, M = one screen or feature, L = several parts. "Verifi
 - Subtitle languages in the video options are codes ("en", "hi"): use names; the function exists.
 - "Best" and "1080p" with the same size are the same choice: show one.
 - **Where:** `player.dart`, `video_options.dart`.
+
+**V-01 · Medium · Web · S · Rows can't be scrolled with a mouse**
+- **Now:** Discover's rows and Continue watching continue to the right, but there is no arrow and no scrollbar. With an ordinary mouse wheel the rest can't be reached: 9 of 14 titles are visible on a laptop. (run, code)
+- **Change:** arrows at both ends on hover, and the wheel with Shift as before. On wide screens show more per row.
+- **Where:** `discover.dart`, `library.dart`.
 
 ### Server state
 
@@ -352,6 +414,31 @@ Size: S = small and local, M = one screen or feature, L = several parts. "Verifi
 - The floating "Continue" button repeats the first card of Continue watching. It is a decision from October and useful in long lists: keep it on phones, drop it on the web, where the row is always in view.
 - The page that covers the web client while the server updates itself: decided on 2026-12-27, happens rarely, explains itself. Keep.
 
+## Information architecture
+
+What belongs where, for both platforms:
+
+| Level | Contents | Rule |
+|---|---|---|
+| **Primary** | Downloads, Files, Media, (Discover,) Settings | What people do every day. Discover only with add-ons, Media only when there is something to play |
+| **Within a page** | Filters in Downloads; path, sorting and search in Files; Videos and Music in Media | Changes what the page shows, never leads elsewhere |
+| **On the item** | One or two visible actions, everything else under ⋮ | The visible ones depend on the state: Pause, Retry, Play, Show in Files |
+| **Person** (web: name at the top right, Android: initial) | Who I am, my devices, sign out; Android: other servers | About me, not about a file |
+| **Settings** | Set once, rarely changed | Anything needed while doing something is offered right there as well |
+
+Settings, by whom they concern:
+
+| Group | Pages | Seen by |
+|---|---|---|
+| **This device** | Appearance · Player | Everyone |
+| **You** | PIN and devices · Adding downloads (what to ask, site sign-ins) · Google Drive (only when the server offers it) | Everyone |
+| **Server** | General (name, address, updates) · People · Network and speed limits · Features (subtitle search, converting videos, Google set-up, add-ons) · Storage | Devices with server control. Others see one row: "Server 0.3.2 · Get server control" |
+| **About** | Version, app updates, licences | Everyone |
+
+A member goes from ten topics to seven, all of which they can use.
+
+**Available where it is needed, not only in Settings:** signing in to a site (on the failed download), connecting Drive (on "Copy to Drive"), speed limit (on the speed in the Downloads summary), free space (in the summary), adding a phone (person menu on the web).
+
 ## E. Screen by screen
 
 | Screen | Keep | Change | Add | Remove |
@@ -363,7 +450,10 @@ Size: S = small and local, M = one screen or feature, L = several parts. "Verifi
 | **Files** | Selection, shortcuts, dragging, archives as folders | Path, table on the web, selection bar | Sorting, search, dates, Copy to…, Undo | Cut and Copy on touch |
 | **Player** | Everything important | Stats into Playback | – | – |
 | **Discover** | Rows of posters, sources in plain words | Own address per title (web), size classes | – | – |
-| **Settings** | Topics, sidebar, wording | "Downloads" mixes this device and the server: say which is which | Speed limits, keyboard shortcuts | "Remove this server" (web) |
+| **Your devices** | Sign out each one | This device first, real names | Last used, sign out all others | – |
+| **Add a person** | Name and starting PIN | Stays open afterwards | Address and Copy | – |
+| **Add a torrent** | Remembered choices | Files first, the rest under More | Files with ticks | Drive when not connected |
+| **Settings** | Topics, sidebar, wording | Grouped by This device, You, Server; members see only what they can use | Speed limits, keyboard shortcuts | "Remove this server" (web) |
 
 ## F. Responsive design
 
@@ -409,6 +499,25 @@ The five widths Android and Material use, plus one rule for height. They describ
 | **Laptops** (1366 × 768) | Four downloads visible | One-line add, compact rows: about eight |
 | **Large and ultrawide** | 35–62 % of the width used | Filters and details use the space |
 
+### Test matrix
+
+Checked with a debug build, which reports every overflow; the detector was first proven on a 150 × 200 window. "Works" means no error and everything reachable. "Right for the device" is the design judgement.
+
+| Device | Sizes tested | Input | Works | Right for the device today |
+|---|---|---|---|---|
+| Small phones | 320 × 568, 344 × 882, 360 × 640 | Touch | Yes | Partly: Downloads shows one entry |
+| Phones | 360 × 800, 412 × 915, 480 × 1040 | Touch | Yes | Mostly |
+| Phones sideways | 568 × 320, 640 × 360, 915 × 412 | Touch | Yes | No: two bars or the desktop header eat the height |
+| Foldables open | 673 × 841, 841 × 673 | Touch | Yes | No: stretched phone |
+| Small tablets | 600 × 960, 960 × 600 | Touch | Yes | No upright, partly sideways |
+| Large tablets | 800 × 1280, 1280 × 800, 1024 × 1366, 1366 × 1024 | Touch | Yes | No upright below 840, partly otherwise |
+| Small browser windows | 400 × 700, 500 × 700, 700 × 800, 840 × 700 | Mouse | Yes | Partly: phone bar with a mouse |
+| Laptops | 1024 × 768, 1280 × 720, 1366 × 768, 1536 × 864 | Mouse | Yes | Usable, wasteful |
+| Monitors | 1920 × 1080, 2560 × 1440, 3440 × 1440 | Mouse | Yes | No: 35–62 % of the width |
+| Dialogs and settings pages | 320 × 568, 568 × 320, 360 × 640 with text at 200 %, 640 × 360 with 150 % | Touch | Yes | Long scrolling on the smallest |
+
+This matrix is to be run again after every phase.
+
 ### Flutter implementation
 
 | Found | Where | Recommendation |
@@ -421,7 +530,7 @@ The five widths Android and Material use, plus one rule for height. They describ
 | Folder picker 400 × 360 | `files.dart` | Limits instead of fixed sizes |
 | Menus, sheets, dialogs and messages created in many places | about 70 messages, 12 files | Four shared functions that adapt by themselves |
 
-No responsive package is needed: `MediaQuery.sizeOf`, `LayoutBuilder`, `NavigationRail` and `NavigationBar` cover all of it. Nothing overflowed in any size tested.
+No responsive package is needed: `MediaQuery.sizeOf`, `LayoutBuilder`, `NavigationRail` and `NavigationBar` cover all of it.
 
 ## G. Consistency, web behaviour and the server's part
 
@@ -462,40 +571,40 @@ Switching devices works well for watching (same position everywhere) and for dow
 | Keeps downloading when nobody is connected | A real strength | Say so (S-01) |
 | Has file selection, priorities, trackers and limits | Unused | Show them (D-04, S-03) |
 
-Only two small additions to the server are needed for the whole plan except the last phase: the time of the next try, and the QR code in `connect`.
+The server needs only small additions for the whole plan except the last phase: the time of the next try, the last use of a device, checking a torrent file before adding it, and the QR code in `connect`.
 
 ## H. Roadmap
 
 Ordered so that nothing is built twice. Each phase can be released on its own.
 
 **Phase 0: Quick repairs (S each, in the existing screens)**
-S-01 lost connection · the order Downloads, Files, Media, Settings · natural order when playing a folder (1, 2, 10) · D-01 Retry (without the planned time) · D-02 keep the link · N-02 Back · F-02 Move to… and Copy to… on touch · D-07 already added · D-09 states and time left · M-03 message size · N-04 path · sign-in cursor and T-02 · T-01 menu height on touch.
+**P-01 signing out, first** · P-04 invitation stays · P-02 this device first, readable names · S-01 lost connection · the order Downloads, Files, Media, Settings · natural order when playing a folder (1, 2, 10) · D-01 Retry (without the planned time) · D-02 keep the link · N-02 Back · F-02 Move to… and Copy to… on touch · D-07 already added · D-09 states and time left · M-03 message size · N-04 path · sign-in cursor and T-02 · T-01 menu height on touch.
 *Result: the critical points are gone, without a redesign.*
 
 **Phase 1: Foundation (L)**
-The separation in section I · size classes (R-01) · addresses for the web (N-01) · shared messages, menus, sheets and error sentences (M-03, T-01, D-08, R-03) · rail on tablets · person menu (N-03).
+The separation in section I · size classes (R-01) · addresses for the web (N-01) · shared messages, menus, sheets and error sentences (M-03, T-01, D-08, R-03) · rail on tablets · person menu (N-03) · settings by group (P-03).
 *Everything after this builds on it. Little to see, except Back, addresses and tablets.*
 
 **Phase 2: Downloads (M)**
-New list, filters, summary, Clear finished (D-03, D-05, D-06, D-10) · details with torrent files, peers and trackers (D-04) · Add sheet and Share on Android · time of the next try from the server.
+New list, filters, summary, Clear finished (D-03, D-05, D-06, D-10) · details with torrent files, peers and trackers (D-04) · torrent dialog (D-11) · empty pages (P-05) · Add sheet and Share on Android · time of the next try from the server.
 
 **Phase 3: Files (M)**
 Table, sorting, search, dates (F-03, F-04) · selecting on touch (F-01) · Undo (F-05, first part) · S-02 words · S-04 storage.
 
 **Phase 4: Media (M)**
-Folder by folder, playing in order through a series, next episode, ticks (M-01) · M-02. It reuses the lists of phase 3.
+Folder by folder, playing in order through a series, next episode, ticks (M-01) · rows with arrows (V-01) · M-02. It reuses the lists of phase 3.
 
 **Phase 5: Android (L)**
-Saving to the phone in the background (A-01) · notifications (A-02) · QR code (A-03).
+Saving to the phone in the background (A-01) · On this phone moves to Files (F-06) · notifications (A-02) · QR code (A-03).
 
 **Phase 6: Refinement (S)**
 Speed limits (S-03) · keyboard help and focus (T-03, T-04) · preview pictures and a trash on the server, if still wanted.
 
 | Priority | Findings |
 |---|---|
-| Critical | N-01, N-02, D-01, D-02, S-01 |
-| High | N-03, D-03, D-04, D-05, D-06, D-07, D-08, F-01, F-02, F-03, M-01, M-03, T-01, T-02, A-01, R-01, R-02 |
-| Medium | N-04, D-09, D-10, F-04, F-05, S-02, S-03, S-04, T-03, T-04, A-02, A-03, R-03 |
+| Critical | P-01, N-01, N-02, D-01, D-02, S-01 |
+| High | P-02, P-03, P-04, N-03, D-03, D-04, D-05, D-06, D-07, D-08, F-01, F-02, F-03, M-01, M-03, T-01, T-02, A-01, R-01, R-02 |
+| Medium | P-05, N-04, D-09, D-10, D-11, F-06, V-01, F-04, F-05, S-02, S-03, S-04, T-03, T-04, A-02, A-03, R-03 |
 | Low | M-02 |
 
 **Dependencies:** phase 2 and 3 need phase 1. D-04 before D-06's right-hand panel. A-02 needs the notification permission that A-01 introduces. F-01 before removing Cut and Copy from touch menus.
@@ -539,11 +648,14 @@ The browser on a phone uses `web/` in its compact form: it is still a web page, 
 
 **How it was checked.** The source of every screen was read (the client has 9,872 lines), together with the parts of the server it uses; helpers such as subtitle parsing and parts of the player only in passing. The finished web client ran against a real server with invented content and downloads in every state, in Chrome with throwaway profiles, on ten window sizes: 360 × 640, 412 × 915, 915 × 412, 673 × 841, 800 × 1280, 1280 × 800, 800 × 600, 1366 × 768, 1920 × 1080 and 3440 × 1440, with mouse, touch and keyboard. Click counts come from those runs and from the code.
 
+The second pass used a debug build on 28 window sizes, with a second person who had no files yet, the settings pages as seen without server control, and an invented Discover catalogue.
+
 **Limits, so nothing is claimed that wasn't seen:**
 
 - The **Android app itself did not run**: there is no emulator on this computer. It shares its screens with the web client, which was tested in Android mode; what only exists on Android (Back leaving the app, saving to the phone, notifications, Share) was judged from the code.
 - **No real users** were observed. Click counts and conventions stand in for that. Two or three household members trying phase 0 would tell more than another review.
 - **Other products** were studied through search results on their own help pages and on platform guidelines. Their pages couldn't be opened from this computer because its connection was down, so there are no screenshots of them here, and no claims about details the results didn't confirm.
+- The page of a single title in Discover was judged from the code; the rows were seen.
 - Screen readers were checked through what the browser exposes, not by listening to one.
 
 **Which patterns come from where**
@@ -556,6 +668,9 @@ The browser on a phone uses `web/` in its compact form: it is still a web page, 
 | New Transfer → paste → start, then Go to File | [put.io](https://help.put.io/en/articles/726124-how-do-i-make-put-io-fetch-a-torrent-for-me-right-now) | D-03, "Show in Files" |
 | Progress in the toolbar icon, recent downloads one click away, instead of a bar at the bottom | [Chrome, reported by Neowin](https://www.neowin.net/news/google-chrome-downloads-bar-to-be-replaced-by-animated-toolbar-button-and-flyout/) | D-10, M-03 |
 | Long press to select on the phone, Shift and Ctrl on the computer | [Google Drive help forum](https://support.google.com/drive/thread/457272371/how-can-i-select-multiple-files-in-my-google-drive-and-delete-them-all-at-once?hl=en) | F-01 |
+| Options right from the share menu, without opening the app | [YTDLnis](https://github.com/deniscerri/ytdlnis) | Add sheet, D-05 |
+| A new device is let in from one that is already signed in | [Jellyfin Quick Connect](https://jellyfin.org/docs/general/server/quick-connect) | A-03, P-04 |
+| List and details side by side from 840, one pane below | [Android canonical layouts](https://developer.android.com/develop/ui/views/layout/canonical-layouts) | Tablets, section F |
 | Trash with a time limit | [Files by Google](https://support.google.com/files/answer/10607740?hl=en) | F-05 |
 | Home with Continue Watching, Next Up, Recently Added | [Jellyfin](https://mediaclients.wiki/jellyfin/initialsettings/) | M-01 |
 
@@ -569,4 +684,5 @@ The browser on a phone uses `web/` in its compact form: it is still a web page, 
 - [Material snackbar](https://m3.material.io/components/snackbar/guidelines) and [Carbon notifications](https://carbondesignsystem.com/patterns/notification-pattern): short, one action, not across the window, inline where the problem is.
 - [Android user-initiated data transfer](https://developer.android.com/develop/background-work/background-tasks/uidt): for long downloads the user starts.
 - [Flutter, adaptive design](https://docs.flutter.dev/ui/adaptive-responsive/best-practices) and [navigation](https://docs.flutter.dev/ui/navigation): window size instead of device or orientation; Router for apps that need the address bar.
+- Nielsen Norman Group on [empty states](https://www.nngroup.com/articles/empty-state-interface-design/) (say what is going on, teach, lead to the task) and [error messages](https://www.nngroup.com/articles/error-message-guidelines/) (next to the cause, plain words, a way out).
 - [WCAG 2.2](https://www.w3.org/TR/WCAG22/): status messages, visible focus, target size.
