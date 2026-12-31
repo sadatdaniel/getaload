@@ -589,7 +589,7 @@ The separation in section I · size classes (R-01) · addresses for the web (N-0
 
 **Phase 2: Downloads (M)**
 New list, filters, summary, Clear finished (D-03, D-05, D-06, D-10) · details with torrent files, peers and trackers (D-04) · torrent dialog (D-11) · empty pages (P-05) · Add sheet and Share on Android · time of the next try from the server.
-**Built on 2026-12-31** (not released yet). A finished torrent folder with one film plays it, any other folder opens in Files. Details have their own address (`/downloads/<id>`). Clearing is only sent to the server when nobody undid it, so closing the page in between keeps the entries. Left for later: "On this phone" stays a tab in Downloads until phase 5 (F-06); Media is still shown when empty, with a way to add something (M-01, phase 4).
+**Built on 2026-12-31** and released in v0.6.0. A finished torrent folder with one film plays it, any other folder opens in Files. Details have their own address (`/downloads/<id>`). Clearing is only sent to the server when nobody undid it, so closing the page in between keeps the entries. Left for later: "On this phone" stays a tab in Downloads until phase 5 (F-06); Media is still shown when empty, with a way to add something (M-01, phase 4).
 
 **Phase 3: Files (M)**
 Table, sorting, search, dates (F-03, F-04) · selecting on touch (F-01) · Undo (F-05, first part) · S-02 words · S-04 storage.
