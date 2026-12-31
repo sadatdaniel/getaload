@@ -585,7 +585,7 @@ Ordered so that nothing is built twice. Each phase can be released on its own.
 **Phase 1: Foundation (L)**
 The separation in section I · size classes (R-01) · addresses for the web (N-01) · shared messages, menus, sheets and error sentences (M-03, T-01, D-08, R-03) · rail on tablets · person menu (N-03) · settings by group (P-03).
 *Everything after this builds on it. Little to see, except Back, addresses and tablets.*
-**Built on 2026-12-30** (not released yet). `state/` holds the place only: the state of Downloads and Files moves there when phases 2 and 3 rebuild these screens, so nothing is moved twice. Settings show the list and a page side by side from 840 px (not 600: 260 px of topics would leave too little).
+**Built on 2026-12-30** and released in v0.5.0. `state/` holds the place only: the state of Downloads and Files moves there when phases 2 and 3 rebuild these screens, so nothing is moved twice. Settings show the list and a page side by side from 840 px (not 600: 260 px of topics would leave too little).
 
 **Phase 2: Downloads (M)**
 New list, filters, summary, Clear finished (D-03, D-05, D-06, D-10) · details with torrent files, peers and trackers (D-04) · torrent dialog (D-11) · empty pages (P-05) · Add sheet and Share on Android · time of the next try from the server.
