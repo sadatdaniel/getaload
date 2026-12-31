@@ -601,6 +601,7 @@ Folder by folder, playing in order through a series, next episode, ticks (M-01) 
 
 **Phase 5: Android (L)**
 Saving to the phone in the background (A-01) · On this phone moves to Files (F-06) · notifications (A-02) · QR code (A-03).
+**Built on 2026-12-31**, except the QR code: the owner had it removed on 2026-10-14, because the server can't know the address the phone reaches it at (scope §17), and this plan had missed that. To be decided again. Saving goes on when the app is closed and picks up where it stopped; files on their way are in Downloads under "To this phone", those that are here in Files, "On this phone".
 
 **Phase 6: Refinement (S)**
 Speed limits (S-03) · keyboard help and focus (T-03, T-04) · preview pictures and a trash on the server, if still wanted.
