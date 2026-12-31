@@ -178,6 +178,7 @@ type AddRequest struct {
 	Seed     *SeedPolicy       `json:"seed,omitempty"`     // torrents: override the default seeding policy
 	Priority int               `json:"priority,omitempty"` // higher starts first
 	Post     *Post             `json:"post,omitempty"`     // after completion; default from settings
+	Skip     []int             `json:"skip,omitempty"`     // with torrent: files to leave out, by their place in the list of /v1/probe
 	// Format makes it a video job (yt-dlp): a preset (best, 1080p, 720p, 480p, m4a, opus, mp3) or a
 	// format id from /v1/probe. Without it, a URL that turns out to be a web page becomes a video job.
 	Format string `json:"format,omitempty"`
@@ -221,7 +222,26 @@ func (m *Manager) Add(r AddRequest) (store.Job, bool, error) {
 		if j.Source == "" {
 			j.Source = "torrent:" + ih
 		}
-		meta = torMeta{Torrent: r.Torrent, Magnet: strings.TrimPrefix(r.Source, "torrent:"), Seed: r.Seed, Post: r.Post}
+		tm := torMeta{Torrent: r.Torrent, Magnet: strings.TrimPrefix(r.Source, "torrent:"), Seed: r.Seed, Post: r.Post}
+		if len(r.Torrent) > 0 {
+			var files []engine.File
+			if j.Name, files, err = engine.Inspect(r.Torrent); err != nil {
+				return store.Job{}, false, err
+			}
+			tm.Files = map[int]string{}
+			for _, i := range r.Skip {
+				if i < 0 || i >= len(files) {
+					return store.Job{}, false, fmt.Errorf("file index %d out of range", i)
+				}
+				tm.Files[i], files[i].Priority = "skip", "skip"
+			}
+			if j.Total = wanted(files); j.Total == 0 && len(r.Skip) > 0 {
+				return store.Job{}, false, errNothingLeft
+			}
+		} else if len(r.Skip) > 0 {
+			return store.Job{}, false, errors.New("the files of a magnet link are known once it runs; skip them then")
+		}
+		meta = tm
 	default:
 		u, err := url.Parse(r.Source)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
@@ -711,15 +731,11 @@ func (m *Manager) runTorrent(ctx context.Context, r *runner, j store.Job) error 
 		t.Drop(false)
 		return fmt.Errorf("invalid name in the torrent: %q", n)
 	}
-	var total int64
-	for _, f := range t.Files() {
-		total += f.Length
-	}
 	ownTrackers := t.Trackers() // before adding learned ones, so only real results get recorded
 	if m.o.LearnTrackers && !t.Private() {
 		m.addLearnedTrackers(t)
 	}
-	f := map[string]any{"name": t.Name(), "path": path.Join(userDir(j.User), t.Name()), "total": total}
+	f := map[string]any{"name": t.Name(), "path": path.Join(userDir(j.User), t.Name())}
 	if meta.Started {
 		store.SetJob(m.o.DB, j.ID, map[string]any{"state": "checking"})
 		if err := t.Recheck(ctx); err != nil { // spike: progress reads 0 after a restart until rechecked
@@ -730,10 +746,6 @@ func (m *Manager) runTorrent(ctx context.Context, r *runner, j store.Job) error 
 		b, _ := json.Marshal(meta)
 		f["meta"] = json.RawMessage(b)
 	}
-	f["state"] = "downloading"
-	if err := store.SetJob(m.o.DB, j.ID, f); err != nil {
-		return err
-	}
 	// No data flows until the priorities are set, or the first requests go to random pieces.
 	t.Pause()
 	// Both modes download everything. Stream mode fetches the largest file's ends first, then in playback
@@ -742,6 +754,10 @@ func (m *Manager) runTorrent(ctx context.Context, r *runner, j store.Job) error 
 	for i, p := range meta.Files {
 		t.SetFilePriority(i, filePriority[p])
 	}
+	f["state"], f["total"] = "downloading", wanted(t.Files())
+	if err := store.SetJob(m.o.DB, j.ID, f); err != nil {
+		return err
+	}
 	if j.Mode == "stream" {
 		t.PrioritizeEnds(largest(t.Files()))
 		t.StreamWindow(largest(t.Files()), streamWindow)
@@ -749,24 +765,10 @@ func (m *Manager) runTorrent(ctx context.Context, r *runner, j store.Job) error 
 	t.Resume()
 	tick := time.NewTicker(2 * time.Second)
 	defer tick.Stop()
-	for {
+	for finished := false; !finished; {
 		select {
 		case <-t.Done():
-			store.SetJob(m.o.DB, j.ID, map[string]any{"done": t.Stats().Completed})
-			var paths []string
-			for _, f := range t.Files() {
-				paths = append(paths, path.Join(userDir(j.User), f.Path))
-			}
-			if m.o.LearnTrackers && !t.Private() {
-				store.LearnTrackers(m.o.DB, publicTrackers(ownTrackers), true)
-			}
-			del := m.postProcess(ctx, r, j.ID, meta.Post, paths)
-			err := m.seed(ctx, r, j.ID, t, total, meta.Seed)
-			if err == nil {
-				m.removeFiles(del)                                                                   // only after seeding: peers may still need the archive
-				m.queueDriveCopy(r, m.post(meta.Post), path.Join(userDir(j.User), t.Name()), j.User) // also after seeding: a move must not pull files from under peers
-			}
-			return err
+			finished = true
 		case <-ctx.Done():
 			t.Pause()
 			store.SetJob(m.o.DB, j.ID, map[string]any{"done": t.Stats().Completed})
@@ -780,8 +782,31 @@ func (m *Manager) runTorrent(ctx context.Context, r *runner, j store.Job) error 
 			if cur, err := m.get(j.ID); err == nil && cur.Mode == "stream" { // the mode can change while it runs
 				t.StreamWindow(largest(t.Files()), streamWindow)
 			}
+			finished = t.Finished() // Done waits for the skipped files too
 		}
 	}
+	st := t.Stats()
+	store.SetJob(m.o.DB, j.ID, map[string]any{"done": st.Completed, "total": st.Total})
+	var paths, remains []string
+	for _, f := range t.Files() {
+		p := path.Join(userDir(j.User), f.Path)
+		if f.Priority == "skip" {
+			remains = append(remains, p+".part") // the end or start it shares a piece with
+		} else {
+			paths = append(paths, p)
+		}
+	}
+	remains = slices.DeleteFunc(remains, func(p string) bool { return slices.Contains(paths, p) })
+	if m.o.LearnTrackers && !t.Private() {
+		store.LearnTrackers(m.o.DB, publicTrackers(ownTrackers), true)
+	}
+	del := append(m.postProcess(ctx, r, j.ID, meta.Post, paths), remains...)
+	err = m.seed(ctx, r, j.ID, t, st.Total, meta.Seed)
+	if err == nil {
+		m.removeFiles(del)                                                                   // only after seeding: peers may still need them
+		m.queueDriveCopy(r, m.post(meta.Post), path.Join(userDir(j.User), t.Name()), j.User) // also after seeding: a move must not pull files from under peers
+	}
+	return err
 }
 
 // streamWindow is how far ahead of the first missing piece stream mode fetches in order: about 3 minutes of
@@ -955,13 +980,9 @@ func (m *Manager) Open(ctx context.Context, id string, index int) (io.ReadSeekCl
 			return nil, "", errors.New("metadata not available yet")
 		}
 		if index < 0 {
-			for i, f := range files {
-				if index < 0 || f.Length > files[index].Length {
-					index = i
-				}
-			}
+			index = largest(files)
 		}
-		if index >= len(files) {
+		if index < 0 || index >= len(files) {
 			return nil, "", fmt.Errorf("file index %d out of range", index)
 		}
 		return tor.Reader(index), files[index].Path, nil
@@ -1082,11 +1103,30 @@ func permanent(msg string) bool {
 	return false
 }
 
-// maybeRetry requeues a failed job when its error looks temporary (network drop, timeout, 5xx) and it has
-// tries left. Called by reconcile with m.mu held.
-func (m *Manager) maybeRetry(j store.Job) {
+// nextTry is when a failed job runs again by itself: when its error looks temporary (network drop, timeout, 5xx) and
+// it has tries left. Zero if it doesn't. Called with m.mu held.
+func (m *Manager) nextTry(j store.Job) time.Time {
 	n := m.tries[j.ID]
-	if n >= len(retryAfter) || permanent(j.Error) || time.Since(time.Unix(j.Updated, 0)) < retryAfter[n] {
+	if j.State != "failed" || j.Want != "running" || n >= len(retryAfter) || permanent(j.Error) {
+		return time.Time{}
+	}
+	return time.Unix(j.Updated, 0).Add(retryAfter[n])
+}
+
+// WithRetry fills in when a failed job tries again, for showing it.
+func (m *Manager) WithRetry(j store.Job) store.Job {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if at := m.nextTry(j); !at.IsZero() {
+		j.RetryAt = at.Unix()
+	}
+	return j
+}
+
+// maybeRetry requeues a failed job when its time has come. Called by reconcile with m.mu held.
+func (m *Manager) maybeRetry(j store.Job) {
+	at, n := m.nextTry(j), m.tries[j.ID]
+	if at.IsZero() || time.Now().Before(at) {
 		return
 	}
 	m.tries[j.ID] = n + 1

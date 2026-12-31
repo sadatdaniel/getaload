@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -122,17 +123,55 @@ func (m *Manager) Recheck(id string) error {
 	return nil
 }
 
-// Files lists a running torrent's files (the file picker after metadata arrives).
+// Files lists a torrent's files. One that is not running is read from its .torrent file: what it has of each is then
+// known only when it is done (-1 otherwise).
 func (m *Manager) Files(id string) ([]engine.File, error) {
-	t, err := m.torrentOf(id)
+	j, err := m.get(id)
 	if err != nil {
 		return nil, err
 	}
-	if fs := t.Files(); fs != nil {
-		return fs, nil
+	m.mu.Lock()
+	eng := m.eng
+	m.mu.Unlock()
+	if eng != nil { // also while paused
+		if t, ok := eng.Get(j.InfoHash); ok && t.Files() != nil {
+			return t.Files(), nil
+		}
 	}
-	return nil, fmt.Errorf("metadata not available yet")
+	var meta torMeta
+	json.Unmarshal(j.Meta, &meta)
+	if len(meta.Torrent) == 0 {
+		if _, err := m.torrentOf(id); err != nil { // a magnet link: its files are known only while it runs
+			return nil, err
+		}
+		return nil, errors.New("metadata not available yet")
+	}
+	_, files, err := engine.Inspect(meta.Torrent)
+	for i := range files {
+		if p := meta.Files[i]; p != "" {
+			files[i].Priority = p
+		}
+		switch {
+		case j.State != "done":
+			files[i].Completed = -1
+		case files[i].Priority != "skip":
+			files[i].Completed = files[i].Length
+		}
+	}
+	return files, err
 }
+
+// wanted is the size of what is not skipped.
+func wanted(files []engine.File) (n int64) {
+	for _, f := range files {
+		if f.Priority != "skip" {
+			n += f.Length
+		}
+	}
+	return n
+}
+
+var errNothingLeft = errors.New("at least one file has to stay")
 
 // SetFilePriority sets skip, normal or high for one file, now and after restarts.
 func (m *Manager) SetFilePriority(id string, index int, prio string) error {
@@ -147,11 +186,26 @@ func (m *Manager) SetFilePriority(id string, index int, prio string) error {
 	if index < 0 || index >= len(files) {
 		return fmt.Errorf("file index %d out of range", index)
 	}
-	t, _ := m.torrentOf(id)
-	t.SetFilePriority(index, p)
+	files[index].Priority = prio
+	total := wanted(files)
+	if total == 0 && prio == "skip" {
+		return errNothingLeft
+	}
 	j, err := m.get(id)
 	if err != nil {
 		return err
+	}
+	// ponytail: a finished torrent stays as it is; let it run again for a file that was left out when people ask.
+	if j.State == "done" {
+		return errors.New("this download is finished; add it again to choose other files")
+	}
+	m.mu.Lock()
+	eng := m.eng
+	m.mu.Unlock()
+	if eng != nil {
+		if t, ok := eng.Get(j.InfoHash); ok && t.Files() != nil {
+			t.SetFilePriority(index, p)
+		}
 	}
 	var meta torMeta
 	json.Unmarshal(j.Meta, &meta)
@@ -160,7 +214,7 @@ func (m *Manager) SetFilePriority(id string, index int, prio string) error {
 	}
 	meta.Files[index] = prio
 	b, _ := json.Marshal(meta)
-	return store.SetJob(m.o.DB, id, map[string]any{"meta": json.RawMessage(b)})
+	return store.SetJob(m.o.DB, id, map[string]any{"meta": json.RawMessage(b), "total": total})
 }
 
 // postProcess runs the post-completion steps on finished files (paths relative to the download
@@ -259,10 +313,11 @@ func (m *Manager) addLearnedTrackers(t engine.Torrent) {
 	}
 }
 
+// largest is the biggest file that is not skipped (the video), -1 without any.
 func largest(files []engine.File) int {
 	best := -1
 	for i, f := range files {
-		if best < 0 || f.Length > files[best].Length {
+		if f.Priority != "skip" && (best < 0 || f.Length > files[best].Length) {
 			best = i
 		}
 	}

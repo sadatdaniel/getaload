@@ -113,8 +113,9 @@ type Job struct {
 	Error    string          `json:"error,omitempty"`
 	Created  int64           `json:"created"`
 	Updated  int64           `json:"updated"`
-	User     string          `json:"user,omitempty"` // owning user id (empty before users existed)
-	Meta     json.RawMessage `json:"-"`              // kind-specific resume state
+	User     string          `json:"user,omitempty"`    // owning user id (empty before users existed)
+	RetryAt  int64           `json:"retryAt,omitempty"` // a failed one: when it tries again by itself (not stored, see jobs.WithRetry)
+	Meta     json.RawMessage `json:"-"`                 // kind-specific resume state
 }
 
 const jobCols = `id, kind, source, mode, want, state, name, path, infohash, done, total, priority, error, meta, created, updated, user_id`

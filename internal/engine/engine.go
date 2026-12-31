@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -52,7 +53,8 @@ type Torrent interface {
 	Name() string
 	WaitInfo(ctx context.Context) error // the "fetching metadata" state; the caller sets the timeout
 	Start()                             // download everything once metadata is known
-	Done() <-chan struct{}              // closed when all wanted data is complete and moved from .part
+	Done() <-chan struct{}              // closed when every file is complete and moved from .part
+	Finished() bool                     // every wanted file is; Done never happens while one is skipped
 	Files() []File                      // nil until metadata is known
 	SetFilePriority(index int, p Priority)
 	Pause()
@@ -86,10 +88,13 @@ const (
 	Now
 )
 
+var priorityName = map[Priority]string{Skip: "skip", Normal: "normal", High: "high", Now: "high"}
+
 type File struct {
 	Path      string `json:"path"`
 	Length    int64  `json:"length"`
 	Completed int64  `json:"completed"`
+	Priority  string `json:"priority" enum:"skip,normal,high"`
 }
 
 type Stats struct {
@@ -99,8 +104,8 @@ type Stats struct {
 	UpRate     float64 `json:"upRate"`
 	Peers      int     `json:"peers"`
 	Seeders    int     `json:"seeders"`
-	Completed  int64   `json:"completed"`
-	Total      int64   `json:"total"` // 0 until metadata is known
+	Completed  int64   `json:"completed"` // of the wanted files, like Total
+	Total      int64   `json:"total"`     // 0 until metadata is known
 }
 
 // Peer is one connected peer. Direction and encryption are not exposed by anacrolix v1.61.
@@ -431,8 +436,8 @@ type tor struct {
 	lastUp   int64
 	peerLast map[string]peerSample // Peers: bytes received at the last call, per peer address (under mu)
 
-	parked  atomic.Bool  // stream mode: pieces beyond the window are set to wait (see StreamWindow)
-	skipped map[int]bool // files the user skipped (under mu)
+	parked atomic.Bool      // stream mode: pieces beyond the window are set to wait (see StreamWindow)
+	prio   map[int]Priority // what the user set per file; the others are Normal (under mu)
 }
 
 func (t *tor) InfoHash() string { return t.t.InfoHash().HexString() }
@@ -467,38 +472,75 @@ func (t *tor) Files() []File {
 		return nil
 	}
 	fs := t.t.Files()
+	prio := t.priorities()
 	out := make([]File, len(fs))
 	for i, f := range fs {
-		out[i] = File{Path: f.Path(), Length: f.Length(), Completed: f.BytesCompleted()}
+		out[i] = File{Path: f.Path(), Length: f.Length(), Completed: f.BytesCompleted(), Priority: priorityName[prio(i)]}
 	}
 	return out
+}
+
+// priorities returns a lookup of what the user set per file.
+func (t *tor) priorities() func(i int) Priority {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	set := maps.Clone(t.prio)
+	return func(i int) Priority {
+		if p, ok := set[i]; ok {
+			return p
+		}
+		return Normal
+	}
+}
+
+// Finished looks at verified pieces: a file counts its bytes before they are checked and moved from .part.
+func (t *tor) Finished() bool {
+	if t.t.Info() == nil {
+		return false
+	}
+	prio := t.priorities()
+	for i, f := range t.t.Files() {
+		if prio(i) == Skip {
+			continue
+		}
+		for pc := range f.PieceIndices() {
+			if !t.t.Piece(pc).State().Complete {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func (t *tor) SetFilePriority(i int, p Priority) {
 	prio := map[Priority]torrent.PiecePriority{
 		Skip: torrent.PiecePriorityNone, Normal: torrent.PiecePriorityNormal,
 		High: torrent.PiecePriorityHigh, Now: torrent.PiecePriorityNow,
-	}[p]
+	}
 	fs := t.t.Files()
 	if i < 0 || i >= len(fs) {
 		return
 	}
-	fs[i].SetPriority(prio)
 	t.mu.Lock()
-	if t.skipped == nil {
-		t.skipped = map[int]bool{}
+	if t.prio == nil {
+		t.prio = map[int]Priority{}
 	}
-	t.skipped[i] = p == Skip
+	t.prio[i] = p
 	t.mu.Unlock()
+	fs[i].SetPriority(prio[p])
 	// anacrolix takes the highest of file and piece priority, and Start (DownloadAll) raised every piece to
-	// normal, so the file priority alone does not skip. Set the pieces that belong only to this file too;
-	// pieces shared with a neighbouring file keep downloading.
-	pl := t.t.Info().PieceLength
-	off, end := fs[i].Offset(), fs[i].Offset()+fs[i].Length()
+	// normal, so the file priority alone does not skip. Set the pieces too; one that also holds the end or start
+	// of other files gets the highest of theirs.
+	of := t.priorities()
 	for pc := fs[i].BeginPieceIndex(); pc < fs[i].EndPieceIndex(); pc++ {
-		if int64(pc)*pl >= off && min(int64(pc+1)*pl, t.t.Length()) <= end {
-			t.t.Piece(pc).SetPriority(prio)
+		best := p
+		for k := i - 1; k >= 0 && fs[k].EndPieceIndex() > pc; k-- {
+			best = max(best, of(k))
 		}
+		for k := i + 1; k < len(fs) && fs[k].BeginPieceIndex() <= pc; k++ {
+			best = max(best, of(k))
+		}
+		t.t.Piece(pc).SetPriority(prio[best])
 	}
 }
 
@@ -530,6 +572,19 @@ func (t *tor) Stats() Stats {
 	}
 	if t.t.Info() != nil {
 		out.Total = t.t.Length()
+		t.mu.Lock()
+		skips := slices.Contains(slices.Collect(maps.Values(t.prio)), Skip)
+		t.mu.Unlock()
+		if skips { // adding up every file each second is only worth it then
+			out.Completed, out.Total = 0, 0
+			prio := t.priorities()
+			for i, f := range t.t.Files() {
+				if prio(i) != Skip {
+					out.Completed += f.BytesCompleted()
+					out.Total += f.Length()
+				}
+			}
+		}
 	}
 	t.mu.Lock()
 	now := time.Now()
@@ -629,6 +684,26 @@ func (t *tor) Drop(deleteData bool) error {
 		root.Remove(d)
 	}
 	return errors.Join(errs...)
+}
+
+// Inspect reads a .torrent without adding it: its name, and its files in the order Files has them.
+func Inspect(b []byte) (string, []File, error) {
+	mi, err := metainfo.Load(bytes.NewReader(b))
+	if err != nil {
+		return "", nil, fmt.Errorf("reading .torrent: %w", err)
+	}
+	info, err := mi.UnmarshalInfo()
+	if err != nil {
+		return "", nil, err
+	}
+	if !info.HasV1() {
+		return "", nil, ErrV2Only
+	}
+	var out []File
+	for f := range info.UpvertedFilesIter() {
+		out = append(out, File{Path: strings.Join(f.PathComponents(&info), "/"), Length: f.Length, Priority: priorityName[Normal]})
+	}
+	return info.BestName(), out, nil
 }
 
 // InfoHash returns the v1 infohash (hex) of a magnet URI or .torrent bytes without adding it,
@@ -830,10 +905,7 @@ func (t *tor) fileRange(i int) (b, e int, ok bool) {
 		return 0, 0, false
 	}
 	fs := t.t.Files()
-	t.mu.Lock()
-	skip := t.skipped[i]
-	t.mu.Unlock()
-	if i < 0 || i >= len(fs) || skip {
+	if i < 0 || i >= len(fs) || t.priorities()(i) == Skip {
 		return 0, 0, false
 	}
 	return fs[i].BeginPieceIndex(), fs[i].EndPieceIndex(), true

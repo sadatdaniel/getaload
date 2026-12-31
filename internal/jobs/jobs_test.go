@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"math/rand/v2"
 	"net"
@@ -227,6 +228,12 @@ func swarmFixture(t *testing.T) ([]byte, []byte) {
 	sdir := t.TempDir()
 	data := payload(1<<20+5, 4)
 	os.WriteFile(filepath.Join(sdir, "clip.bin"), data, 0o644)
+	return seedLocally(t, sdir, "clip.bin"), data
+}
+
+// seedLocally shares our own file or folder on the loopback interface and returns its .torrent.
+func seedLocally(t *testing.T, sdir, name string) []byte {
+	t.Helper()
 	cfg := torrent.NewDefaultClientConfig()
 	cfg.DataDir, cfg.NoDHT, cfg.DisablePEX, cfg.Seed, cfg.ListenPort = sdir, true, true, true, 0
 	cfg.ListenHost = func(string) string { return "127.0.0.1" }
@@ -245,14 +252,64 @@ func swarmFixture(t *testing.T) ([]byte, []byte) {
 	}))
 	t.Cleanup(tracker.Close)
 	info := metainfo.Info{PieceLength: 64 << 10}
-	info.BuildFromFilePath(filepath.Join(sdir, "clip.bin"))
+	info.BuildFromFilePath(filepath.Join(sdir, name))
 	ib, _ := bencode.Marshal(info)
 	mi := &metainfo.MetaInfo{InfoBytes: ib, Announce: tracker.URL + "/announce"}
 	st, _ := seeder.AddTorrent(mi)
 	st.VerifyDataContext(context.Background())
 	var buf bytes.Buffer
 	mi.Write(&buf)
-	return buf.Bytes(), data
+	return buf.Bytes()
+}
+
+// Files left out: the download finishes without them, counts only what is wanted, and leaves no remains of them.
+func TestSkippedFiles(t *testing.T) {
+	sdir := t.TempDir()
+	os.MkdirAll(filepath.Join(sdir, "pack"), 0o755)
+	sizes := []int{300_000, 900_000, 1_000, 2_000, 150_000} // the pieces of 64 KiB cross every border
+	for i, n := range sizes {
+		os.WriteFile(filepath.Join(sdir, "pack", fmt.Sprintf("%d.bin", i)), payload(n, byte(i)), 0o644)
+	}
+	tb := seedLocally(t, sdir, "pack")
+	dir := t.TempDir()
+	e := start(t, filepath.Join(dir, "j.db"), dir)
+	for _, bad := range [][]int{{0, 1, 2, 3, 4}, {5}, {-1}} {
+		if _, _, err := e.m.Add(AddRequest{Torrent: tb, Skip: bad}); err == nil {
+			t.Fatalf("skip %v accepted", bad)
+		}
+	}
+	if _, _, err := e.m.Add(AddRequest{Source: "magnet:?xt=urn:btih:0123456789012345678901234567890123456789", Skip: []int{0}}); err == nil {
+		t.Fatal("skip accepted for a magnet, whose files nobody knows yet")
+	}
+	j, _, err := e.m.Add(AddRequest{Torrent: tb, Skip: []int{1, 2, 3}, Mode: "stream"}) // the largest one is skipped
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.Name != "pack" || j.Total != 450_000 {
+		t.Fatalf("known when added: %q, %d bytes", j.Name, j.Total)
+	}
+	j = waitState(t, e.m, j.ID, "done", 20*time.Second)
+	if j.Done != 450_000 || j.Total != 450_000 || j.Error != "" {
+		t.Fatalf("%d of %d, error %q", j.Done, j.Total, j.Error)
+	}
+	left, _ := os.ReadDir(filepath.Join(dir, "pack"))
+	var names []string
+	for _, f := range left {
+		names = append(names, f.Name())
+	}
+	// 2 and 3 are tiny and lie in a piece the last file needs, so they came along whole.
+	if strings.Join(names, " ") != "0.bin 2.bin 3.bin 4.bin" {
+		t.Fatalf("on disk: %v", names)
+	}
+	for _, i := range []int{0, 4} {
+		if b, _ := os.ReadFile(filepath.Join(dir, "pack", fmt.Sprintf("%d.bin", i))); !bytes.Equal(b, payload(sizes[i], byte(i))) {
+			t.Fatalf("%d.bin differs", i)
+		}
+	}
+	files, err := e.m.Files(j.ID) // also when it is not running any more
+	if err != nil || len(files) != 5 || files[1].Priority != "skip" || files[4].Priority != "normal" || files[4].Completed != 150_000 {
+		t.Fatalf("%+v %v", files, err)
+	}
 }
 
 func TestTorrentJob(t *testing.T) {
@@ -362,8 +419,11 @@ func TestSeedingFreesSlot(t *testing.T) {
 	if files, err := m.Files(tj.ID); err != nil || len(files) != 1 {
 		t.Fatalf("files: %v %v", files, err)
 	}
-	if err := m.SetFilePriority(tj.ID, 0, "skip"); err != nil {
+	if err := m.SetFilePriority(tj.ID, 0, "high"); err != nil {
 		t.Fatal(err)
+	}
+	if err := m.SetFilePriority(tj.ID, 0, "skip"); err == nil {
+		t.Fatal("the only file could be skipped")
 	}
 	if err := m.SetFilePriority(tj.ID, 5, "skip"); err == nil {
 		t.Fatal("bad index accepted")
@@ -619,6 +679,13 @@ func TestAutoRetry(t *testing.T) {
 	for i := 1; i <= 4; i++ {
 		for _, id := range []string{"net", "gone"} {
 			j, _ := store.GetJob(db, id)
+			want := int64(0) // what people are told: when it tries again, or nothing
+			if id == "net" && i <= 3 {
+				want = old + int64(retryAfter[i-1].Seconds())
+			}
+			if got := m.WithRetry(j).RetryAt; got != want {
+				t.Fatalf("round %d: %s tries again at %d, want %d", i, id, got, want)
+			}
 			m.mu.Lock()
 			m.maybeRetry(j)
 			m.mu.Unlock()

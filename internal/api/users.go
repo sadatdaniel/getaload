@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net"
@@ -136,17 +137,18 @@ func (s *server) mine(ctx context.Context, id string) (store.Job, error) {
 	if u := userOf(ctx); u != j.User && (u != "" || s.hasUsers()) {
 		return store.Job{}, jobErr(jobs.ErrNotFound)
 	}
-	return own(j), nil
+	return s.Jobs.WithRetry(own(j)), nil
 }
 
 // jobsOf lists the caller's jobs (all of them before users exist).
 func (s *server) jobsOf(user string) ([]store.Job, error) {
-	if user == "" {
-		return store.ListJobs(s.DB)
+	list := store.ListJobs
+	if user != "" {
+		list = func(db *sql.DB) ([]store.Job, error) { return store.ListJobsOf(db, user) }
 	}
-	js, err := store.ListJobsOf(s.DB, user)
+	js, err := list(s.DB)
 	for i := range js {
-		js[i] = own(js[i])
+		js[i] = s.Jobs.WithRetry(own(js[i]))
 	}
 	return js, err
 }

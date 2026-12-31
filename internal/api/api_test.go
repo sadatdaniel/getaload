@@ -3,6 +3,7 @@ package api
 import (
 	"archive/zip"
 	"bufio"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,6 +22,7 @@ import (
 	"github.com/sadatdaniel/getaload/internal/addons"
 	"github.com/sadatdaniel/getaload/internal/config"
 	"github.com/sadatdaniel/getaload/internal/cookies"
+	"github.com/sadatdaniel/getaload/internal/engine"
 	"github.com/sadatdaniel/getaload/internal/fsapi"
 	"github.com/sadatdaniel/getaload/internal/jobs"
 	"github.com/sadatdaniel/getaload/internal/limits"
@@ -399,6 +402,48 @@ func TestCORS(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Header().Get("Access-Control-Allow-Origin") != "" {
 		t.Fatal("unlisted origin allowed")
+	}
+}
+
+// Choosing files before a torrent is added: what is inside, then the job without the ones left out.
+func TestChooseTorrentFiles(t *testing.T) {
+	srv, _ := newTestServer(t)
+	dir := filepath.Join(t.TempDir(), "Trip")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "film.mkv"), make([]byte, 3000), 0o644)
+	os.WriteFile(filepath.Join(dir, "notes.txt"), make([]byte, 200), 0o644)
+	raw, err := engine.Create(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b64 := base64.StdEncoding.EncodeToString(raw)
+	code, b := call(t, srv, "POST", "/v1/probe", "write-tok", `{"torrent":"`+b64+`"}`)
+	if code != 200 || !strings.Contains(b, `"name":"Trip"`) || !strings.Contains(b, `"size":3200`) ||
+		!strings.Contains(b, `{"path":"Trip/notes.txt","length":200,"completed":0,"priority":"normal"}`) {
+		t.Fatalf("probe: %d %s", code, b)
+	}
+	for _, bad := range []string{`{"torrent":"bm90IGEgdG9ycmVudA=="}`, `{}`} {
+		if code, b := call(t, srv, "POST", "/v1/probe", "write-tok", bad); code != 400 {
+			t.Fatalf("probe of %s: %d %s", bad, code, b)
+		}
+	}
+	code, b = call(t, srv, "POST", "/v1/jobs", "write-tok", `{"torrent":"`+b64+`","skip":[1]}`)
+	if code != 201 || !strings.Contains(b, `"name":"Trip"`) || !strings.Contains(b, `"total":3000`) {
+		t.Fatalf("add: %d %s", code, b)
+	}
+	id := regexp.MustCompile(`"id":"(\w+)"`).FindStringSubmatch(b)[1]
+	code, b = call(t, srv, "GET", "/v1/jobs/"+id+"/files", "read-tok", "")
+	if code != 200 || !strings.Contains(b, `"length":200,"completed":-1,"priority":"skip"`) {
+		t.Fatalf("files before it runs: %d %s", code, b)
+	}
+	if code, b := call(t, srv, "PUT", "/v1/jobs/"+id+"/files/0/priority", "write-tok", `{"priority":"skip"}`); code != 400 {
+		t.Fatalf("the last file could be skipped: %d %s", code, b)
+	}
+	if code, b := call(t, srv, "PUT", "/v1/jobs/"+id+"/files/1/priority", "write-tok", `{"priority":"normal"}`); code != 204 {
+		t.Fatalf("take a file after all: %d %s", code, b)
+	}
+	if _, b := call(t, srv, "GET", "/v1/jobs/"+id, "read-tok", ""); !strings.Contains(b, `"total":3200`) {
+		t.Fatalf("size after that: %s", b)
 	}
 }
 

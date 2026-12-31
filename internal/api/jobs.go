@@ -54,13 +54,24 @@ func (s *server) jobRoutes(api huma.API) {
 			}
 			return &jobOut{http.StatusCreated, j}, nil
 		})
-	huma.Register(api, op("probe", "POST", "/v1/probe", "write", "What is this URL? Web file, video page (with formats and presets) or torrent"),
+	probe := op("probe", "POST", "/v1/probe", "write",
+		"What is this? A URL: web file, video page (with formats and presets) or torrent. Or a .torrent file (base64): its files")
+	probe.MaxBodyBytes = add.MaxBodyBytes
+	huma.Register(api, probe,
 		func(ctx context.Context, in *struct {
 			Body struct {
-				URL    string            `json:"url" minLength:"1"`
-				Header map[string]string `json:"header,omitempty"`
+				URL     string            `json:"url,omitempty"`
+				Torrent []byte            `json:"torrent,omitempty"`
+				Header  map[string]string `json:"header,omitempty"`
 			}
 		}) (*struct{ Body jobs.ProbeResult }, error) {
+			if len(in.Body.Torrent) > 0 {
+				res, err := jobs.InspectTorrent(in.Body.Torrent)
+				if err != nil {
+					return nil, jobErr(err)
+				}
+				return body(res), nil
+			}
 			ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 			defer cancel()
 			res, err := s.Jobs.Probe(ctx, in.Body.URL, in.Body.Header, userOf(ctx))

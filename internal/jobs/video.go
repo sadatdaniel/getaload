@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sadatdaniel/getaload/internal/cookies"
+	"github.com/sadatdaniel/getaload/internal/engine"
 	"github.com/sadatdaniel/getaload/internal/httpdl"
 	"github.com/sadatdaniel/getaload/internal/store"
 	"github.com/sadatdaniel/getaload/internal/video"
@@ -66,8 +67,15 @@ type ProbeResult struct {
 	Kind    string         `json:"kind"` // web, video or torrent
 	Name    string         `json:"name,omitempty"`
 	Size    int64          `json:"size,omitempty"`
+	Files   []engine.File  `json:"files,omitempty"` // of a .torrent file
 	Video   *video.Media   `json:"video,omitempty"`
 	Presets []video.Preset `json:"presets,omitempty"`
+}
+
+// InspectTorrent is Probe for a .torrent file: what is inside, for choosing before it is added.
+func InspectTorrent(b []byte) (ProbeResult, error) {
+	name, files, err := engine.Inspect(b)
+	return ProbeResult{Kind: "torrent", Name: name, Size: wanted(files), Files: files}, err
 }
 
 // user picks whose cookies apply (the caller of the API).
