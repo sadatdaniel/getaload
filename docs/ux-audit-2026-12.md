@@ -593,9 +593,11 @@ New list, filters, summary, Clear finished (D-03, D-05, D-06, D-10) · details w
 
 **Phase 3: Files (M)**
 Table, sorting, search, dates (F-03, F-04) · selecting on touch (F-01) · Undo (F-05, first part) · S-02 words · S-04 storage.
+**Built on 2026-12-31**, together with phase 4, in the look the owner chose from new drawings (scope §17). The bar of a selection takes the place of the table's headings, so nothing moves between the two clicks of a double-click. Playing a file goes on by name, whatever order is shown. A nearly full disk (under a tenth, and under 50 GB) is said above the list, with a way to the largest files (`/v1/fs/largest`, new in the server). The unfinished work of phase 0 is in: cut files are paler, a lost connection is said in Files and Media too.
 
 **Phase 4: Media (M)**
 Folder by folder, playing in order through a series, next episode, ticks (M-01) · rows with arrows (V-01) · M-02. It reuses the lists of phase 3.
+**Built on 2026-12-31**, except M-02 (small things in the player and the video options). Subtitles: several per video, switched beside the picture (owner request, scope §17). Continue watching has one entry per folder and offers the next episode, also across seasons and devices; it covers this server only, and no longer videos inside archives. Media stays in the navigation when it is empty, with a way to add something: a place that comes and goes is harder to find. Android phones have the name of the place in the top bar now, with the search beside it; the servers are in the menu of the person, as on tablets.
 
 **Phase 5: Android (L)**
 Saving to the phone in the background (A-01) · On this phone moves to Files (F-06) · notifications (A-02) · QR code (A-03).

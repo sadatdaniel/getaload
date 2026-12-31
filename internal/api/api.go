@@ -311,6 +311,17 @@ func (s *server) routes(api huma.API) {
 			u, err := f.Usage()
 			return body(u), err
 		})
+	huma.Register(api, op("fs-largest", "GET", "/v1/fs/largest", "read", "The files that take the most space, largest first"),
+		func(ctx context.Context, in *struct {
+			Limit int `query:"limit" default:"50" minimum:"1" maximum:"500"`
+		}) (*struct{ Body []fsapi.Entry }, error) {
+			f, err := s.fs(ctx)
+			if err != nil {
+				return nil, err
+			}
+			es, err := f.Largest(in.Limit)
+			return body(es), err
+		})
 	huma.Register(api, op("fs-mkdir", "POST", "/v1/fs/mkdir", "write", "Create a folder"),
 		func(ctx context.Context, in *struct {
 			Body struct {

@@ -332,41 +332,36 @@ var mediaExts = map[string]bool{
 // ponytail: walks the tree on every call; fine for thousands of files. Upgrade: index in SQLite, updated by
 // jobs on completion and by fsapi writes, if libraries grow to hundreds of thousands of files.
 func (f *FS) Media(limit int) ([]Entry, error) {
-	var out []Entry
+	out, err := f.all(func(p string) bool { return mediaExts[strings.ToLower(path.Ext(p))] })
+	sort.Slice(out, func(i, j int) bool { return out[i].ModTime.After(out[j].ModTime) })
+	return out[:min(limit, len(out))], err
+}
+
+// Largest lists the files that take the most space, at most limit: where to look when the disk is full.
+func (f *FS) Largest(limit int) ([]Entry, error) {
+	out, err := f.all(func(string) bool { return true })
+	sort.Slice(out, func(i, j int) bool { return out[i].Size > out[j].Size })
+	return out[:min(limit, len(out))], err
+}
+
+// all lists every file under the download folder whose path is wanted.
+func (f *FS) all(want func(p string) bool) ([]Entry, error) {
+	out := []Entry{}
 	err := fs.WalkDir(f.root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil // unreadable folder: skip it, list the rest
-		}
-		if d.IsDir() || !mediaExts[strings.ToLower(path.Ext(p))] {
-			return nil
+		if err != nil || d.IsDir() || !want(p) {
+			return nil // also an unreadable folder: skip it, list the rest
 		}
 		if fi, err := d.Info(); err == nil {
 			out = append(out, entry(p, fi))
 		}
 		return nil
 	})
-	sort.Slice(out, func(i, j int) bool { return out[i].ModTime.After(out[j].ModTime) })
-	if len(out) > limit {
-		out = out[:limit]
-	}
 	return out, err
 }
 
 // Parts lists every unfinished-download file (*.part) under the download folder.
 func (f *FS) Parts() ([]Entry, error) {
-	var out []Entry
-	err := fs.WalkDir(f.root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if !d.IsDir() && strings.HasSuffix(p, ".part") {
-			if fi, err := d.Info(); err == nil {
-				out = append(out, entry(p, fi))
-			}
-		}
-		return nil
-	})
-	return out, err
+	return f.all(func(p string) bool { return strings.HasSuffix(p, ".part") })
 }
 
 // WriteNew creates a file the server itself produced (e.g. a subtitle fetched from an add-on). It never

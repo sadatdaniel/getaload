@@ -168,6 +168,11 @@ func TestMedia(t *testing.T) {
 	if es, _ = f.Media(1); len(es) != 1 {
 		t.Fatalf("limit: %d", len(es))
 	}
+	os.WriteFile(filepath.Join(dir, "disk.iso"), make([]byte, 100), 0o644)
+	os.WriteFile(filepath.Join(dir, "Shows", "extra.bin"), make([]byte, 50), 0o644)
+	if es, err = f.Largest(2); err != nil || len(es) != 2 || es[0].Path != "/disk.iso" || es[1].Path != "/Shows/extra.bin" {
+		t.Fatalf("largest: %v %+v", err, es)
+	}
 }
 
 func TestScopedSignatures(t *testing.T) {
