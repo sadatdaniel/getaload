@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"code.dny.dev/ssrf"
+	"golang.org/x/time/rate"
 )
 
 var guard = ssrf.New(ssrf.WithAnyPort(), ssrf.WithNetworks("tcp4", "tcp6", "udp4", "udp6"))
@@ -35,12 +36,34 @@ func Client() *http.Client {
 // connections (yt-dlp --proxy http://127.0.0.1:PORT). Every upstream dial goes through the guard.
 // ponytail: listen on loopback only; any local process may use it, but it can only reach public addresses.
 type Proxy struct {
-	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
-	once sync.Once
-	t    *http.Transport // one pool for plain-HTTP requests (a new one per request leaked its idle connections)
+	Dial    func(ctx context.Context, network, addr string) (net.Conn, error)
+	Limiter *rate.Limiter // download limit shared with everything else; nil = none
+	once    sync.Once
+	t       *http.Transport // one pool for plain-HTTP requests (a new one per request leaked its idle connections)
 }
 
 func NewProxy() *Proxy { return &Proxy{Dial: Dialer().DialContext} }
+
+func (p *Proxy) dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	c, err := p.Dial(ctx, network, addr)
+	if err != nil || p.Limiter == nil {
+		return c, err
+	}
+	return limited{c, p.Limiter}, nil
+}
+
+type limited struct {
+	net.Conn
+	l *rate.Limiter
+}
+
+func (c limited) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b[:min(len(b), c.l.Burst())])
+	if n > 0 {
+		c.l.WaitN(context.Background(), n)
+	}
+	return n, err
+}
 
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodConnect {
@@ -55,7 +78,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	out.RequestURI = ""
 	out.Header.Del("Proxy-Connection")
 	out.Header.Del("Proxy-Authorization")
-	p.once.Do(func() { p.t = &http.Transport{DialContext: p.Dial, Proxy: nil, IdleConnTimeout: 90 * time.Second} })
+	p.once.Do(func() { p.t = &http.Transport{DialContext: p.dial, Proxy: nil, IdleConnTimeout: 90 * time.Second} })
 	resp, err := p.t.RoundTrip(out)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusForbidden)
@@ -72,7 +95,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
-	up, err := p.Dial(r.Context(), "tcp", r.Host)
+	up, err := p.dial(r.Context(), "tcp", r.Host)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return

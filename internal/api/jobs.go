@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"net/http"
 	"strconv"
 	"strings"
@@ -134,16 +135,29 @@ func (s *server) jobRoutes(api huma.API) {
 			}
 			return nil, nil
 		})
-	huma.Register(api, op("cancel-job", "DELETE", "/v1/jobs/{id}", "write", "Stop and forget a download; deleteFiles also removes its files"),
+	huma.Register(api, op("cancel-job", "DELETE", "/v1/jobs/{id}", "write", "Stop and forget a download; deleteFiles also removes its files (finished ones go to the trash)"),
 		func(ctx context.Context, in *struct {
 			ID          string `path:"id"`
 			DeleteFiles bool   `query:"deleteFiles"`
 		}) (*struct{}, error) {
-			if _, err := s.mine(ctx, in.ID); err != nil {
+			j, err := s.mine(ctx, in.ID)
+			if err != nil {
 				return nil, err
 			}
-			if err := s.Jobs.Cancel(in.ID, in.DeleteFiles); err != nil {
+			// Half a download is of no use to anybody; a finished one may be missed.
+			trash := in.DeleteFiles && j.Kind != "copy" && j.Path != "" && (j.State == "done" || j.State == "seeding")
+			if err := s.Jobs.Cancel(in.ID, in.DeleteFiles && !trash); err != nil {
 				return nil, jobErr(err)
+			}
+			if !trash {
+				return nil, nil
+			}
+			f, err := s.fs(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := f.Trash(j.Path); err != nil && !errors.Is(err, fs.ErrNotExist) { // it was deleted before
+				return nil, fsErr(err)
 			}
 			return nil, nil
 		})

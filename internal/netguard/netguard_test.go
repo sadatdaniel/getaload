@@ -9,6 +9,9 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"testing"
+	"time"
+
+	"golang.org/x/time/rate"
 )
 
 func TestSafe(t *testing.T) {
@@ -71,6 +74,34 @@ func TestProxy(t *testing.T) {
 	}
 	if code := connect(t, open.URL, target.Listener.Addr().String()); code != 200 {
 		t.Fatalf("CONNECT got %d", code)
+	}
+}
+
+// Video sites share the download limit with everything else, plain and through CONNECT.
+func TestProxyLimit(t *testing.T) {
+	big := make([]byte, 200<<10)
+	serve := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(big) })
+	plain, secure := httptest.NewServer(serve), httptest.NewTLSServer(serve)
+	defer plain.Close()
+	defer secure.Close()
+	px := httptest.NewServer(&Proxy{Dial: (&net.Dialer{}).DialContext, Limiter: rate.NewLimiter(400<<10, 32<<10)})
+	defer px.Close()
+	pu, _ := url.Parse(px.URL)
+	for _, target := range []*httptest.Server{plain, secure} {
+		c := target.Client()
+		c.Transport.(*http.Transport).Proxy = http.ProxyURL(pu)
+		start := time.Now()
+		resp, err := c.Get(target.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, _ := io.Copy(io.Discard, resp.Body); n != int64(len(big)) {
+			t.Fatalf("got %d bytes", n)
+		}
+		resp.Body.Close()
+		if d := time.Since(start); d < 300*time.Millisecond { // half a second at that rate, less the burst
+			t.Errorf("%s: 200 KB in %v at 400 KB/s", target.URL, d)
+		}
 	}
 }
 

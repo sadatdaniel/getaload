@@ -365,9 +365,17 @@ func TestDiskGuardAndPriority(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	var free atomic.Int64 // starts at 0: disk "full"
+	var free, trash, asked atomic.Int64 // all start at 0: disk "full", nothing in the trash
 	m := New(Options{DB: db, Downloads: dir, Client: http.DefaultClient, MaxActive: 1, Tick: 20 * time.Millisecond,
-		DiskReserve: 1 << 20, FreeSpace: func(string) (int64, error) { return free.Load(), nil }})
+		DiskReserve: 1 << 20, FreeSpace: func(string) (int64, error) { return free.Load(), nil },
+		MakeRoom: func(need int64) bool {
+			asked.Store(need)
+			if trash.Load() < need {
+				return false
+			}
+			free.Add(trash.Swap(0))
+			return true
+		}})
 	a, _, _ := m.Add(AddRequest{Source: url + "/a.bin"})
 	b, _, _ := m.Add(AddRequest{Source: url + "/b.bin"})
 	c, _, _ := m.Add(AddRequest{Source: url + "/c.bin", Priority: 5})
@@ -380,7 +388,7 @@ func TestDiskGuardAndPriority(t *testing.T) {
 	if j, _ := m.Get(a.ID); j.State != "queued" || !strings.Contains(j.Error, "disk space") {
 		t.Fatalf("disk full but job %q (%q)", j.State, j.Error)
 	}
-	free.Store(1 << 40)
+	trash.Store(1 << 30) // now there is something to delete for good
 	// c has the highest priority, so it runs first; a and b wait (one slot).
 	waitState(t, m, c.ID, "done", 10*time.Second)
 	waitState(t, m, a.ID, "done", 10*time.Second)
@@ -389,6 +397,9 @@ func TestDiskGuardAndPriority(t *testing.T) {
 	jc, _ := m.Get(c.ID)
 	if !(jc.Updated <= ja.Updated && ja.Updated <= j.Updated) || ja.Error != "" {
 		t.Fatalf("order or error wrong: %+v %+v %+v", jc, ja, j)
+	}
+	if n := asked.Load(); n < 1<<20 {
+		t.Fatalf("asked for %d bytes of room, less than what must stay free", n)
 	}
 }
 

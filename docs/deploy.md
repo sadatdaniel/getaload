@@ -141,7 +141,11 @@ torrent, all on the machine itself, no internet).
   to `host:port`: then DHT and
   UDP are off and no port is open. Both are for torrents only: web and video downloads use the normal connection. Names
   of trackers are looked up with the server's own DNS, so point that at the VPN too.
-- **Speed limits**: Settings → Speed limits, or `getaload limits --down 10M --up 2M`.
+- **Speed limits**: Settings → Network (with server control), or `getaload limits --down 10M --up 2M`. They count for web
+  links, video sites and torrents together; watching and saving to a device keep their full speed.
+- **Trash**: what people delete stays 7 days in `.getaload-trash` in their folder and goes earlier, oldest first, when a
+  download needs the room. In the app: Files, Trash. Over SSH: `getaload trash`, `getaload trash restore <id>`,
+  `getaload trash empty`, and `getaload rm --forever` to skip it.
 - **Watching in a browser**: browsers play fewer formats than the apps, so the server repackages the rest while you watch
   (needs ffmpeg, which the installer adds). Video a browser cannot decode, such as HEVC in Firefox or old DivX files,
   has to be converted: switch that on with Settings → Server → Convert videos for browsers, or

@@ -49,6 +49,7 @@ type Options struct {
 	Seed            SeedPolicy                      // default seeding policy for torrents
 	DiskReserve     int64                           // keep this much free in the download folder; default 1 GiB
 	FreeSpace       func(dir string) (int64, error) // tests override; default statfs
+	MakeRoom        func(need int64) bool           // frees this much by emptying the trash; nil = there is none
 	Post            Post                            // default post-completion steps
 	LearnTrackers   bool                            // swarm memory: remember good trackers, add them to new public torrents
 	// TorrentGate returns a reason when torrents must not run (kill switch: the bound VPN interface is
@@ -70,8 +71,9 @@ var (
 )
 
 type Manager struct {
-	o    Options
-	kick chan struct{}
+	o     Options
+	kick  chan struct{}
+	short int64 // what the waiting job that needs the least still needs; the reconcile loop only
 
 	mu     sync.Mutex
 	run    map[string]*runner
@@ -423,6 +425,11 @@ func (m *Manager) Run(ctx context.Context) error {
 
 func (m *Manager) reconcile(ctx context.Context) error {
 	free, ferr := m.o.FreeSpace(m.o.Downloads)
+	// Deleted files are only kept while nobody needs the room.
+	if need := m.o.DiskReserve + m.short - free; ferr == nil && need > 0 && m.o.MakeRoom != nil && m.o.MakeRoom(need) {
+		free, ferr = m.o.FreeSpace(m.o.Downloads)
+	}
+	m.short = 0
 	lowDisk := ferr == nil && free < m.o.DiskReserve
 	// Read jobs under the lock: finish() records a runner's final state under the same lock, so a
 	// runner that just ended can't look like "running but missing" and be started twice.
@@ -478,6 +485,9 @@ func (m *Manager) reconcile(ctx context.Context) error {
 			r.mu.Unlock()
 			r.cancel()
 		case j.Want == "running" && r == nil && ferr == nil && free-max(need, 0) < m.o.DiskReserve:
+			if n := max(need, 0); m.short == 0 || n < m.short {
+				m.short = n // the next pass makes room for the one that needs the least
+			}
 			msg := fmt.Sprintf("waiting for disk space: needs %d MiB, %d MiB free", max(need, 0)>>20, free>>20)
 			if j.State != "queued" || j.Error != msg {
 				store.SetJob(m.o.DB, j.ID, map[string]any{"state": "queued", "error": msg})

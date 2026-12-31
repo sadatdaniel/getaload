@@ -605,6 +605,7 @@ Saving to the phone in the background (A-01) · On this phone moves to Files (F-
 
 **Phase 6: Refinement (S)**
 Speed limits (S-03) · keyboard help and focus (T-03, T-04) · preview pictures and a trash on the server, if still wanted.
+**Built on 2026-12-31**, not released yet: all of it except the preview pictures, and M-02 from phase 4 with it. Deleting goes to a trash (7 days, earlier when a download needs the room) and can be undone. The download limit had never covered video sites; it does now. The browser's own menu is back wherever the app has none of its own. Found on the way: after clicking a button that disappears (such as "Put back"), the browser took the keyboard from the page until the next click. Preview pictures need the owner's word: ffmpeg would have to open every video once, on a server with one core.
 
 | Priority | Findings |
 |---|---|

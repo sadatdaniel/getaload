@@ -85,6 +85,9 @@ func clean(p string) (string, error) {
 	if c == "/" {
 		return ".", nil
 	}
+	if hidden(c[1:]) {
+		return "", fs.ErrNotExist
+	}
 	return c[1:], nil
 }
 
@@ -120,7 +123,7 @@ func (f *FS) List(p string) ([]Entry, error) {
 	out := make([]Entry, 0, len(des))
 	for _, de := range des {
 		fi, err := de.Info()
-		if err != nil {
+		if err != nil || de.Name() == trashDir {
 			continue // vanished between ReadDir and Info
 		}
 		out = append(out, entry(path.Join(c, de.Name()), fi))
@@ -154,6 +157,7 @@ func (f *FS) Move(from, to string) error {
 	return f.root.Rename(a, b)
 }
 
+// Remove deletes for good; Trash is for what people delete.
 func (f *FS) Remove(p string) error {
 	c, err := clean(p)
 	if err != nil {
@@ -171,6 +175,7 @@ func (f *FS) Remove(p string) error {
 type Usage struct {
 	Total uint64 `json:"total"`
 	Free  uint64 `json:"free"`
+	Trash int64  `json:"trash" doc:"what your trash holds; downloads that need the room empty it by themselves"`
 }
 
 func (f *FS) Usage() (Usage, error) {
@@ -178,7 +183,7 @@ func (f *FS) Usage() (Usage, error) {
 	if err := syscall.Statfs(f.dir, &s); err != nil {
 		return Usage{}, err
 	}
-	return Usage{Total: s.Blocks * uint64(s.Bsize), Free: s.Bavail * uint64(s.Bsize)}, nil
+	return Usage{Total: s.Blocks * uint64(s.Bsize), Free: s.Bavail * uint64(s.Bsize), Trash: f.size(trashDir)}, nil
 }
 
 // Serve streams a file with Range support (players can seek).
@@ -289,6 +294,9 @@ func (f *FS) Zip(w io.Writer, p string) error {
 	}
 	zw := zip.NewWriter(w)
 	err = fs.WalkDir(f.root.FS(), c, func(fp string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() && d.Name() == trashDir {
+			return fs.SkipDir
+		}
 		if err != nil || !d.Type().IsRegular() {
 			return err
 		}
@@ -348,6 +356,9 @@ func (f *FS) Largest(limit int) ([]Entry, error) {
 func (f *FS) all(want func(p string) bool) ([]Entry, error) {
 	out := []Entry{}
 	err := fs.WalkDir(f.root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() && d.Name() == trashDir {
+			return fs.SkipDir
+		}
 		if err != nil || d.IsDir() || !want(p) {
 			return nil // also an unreadable folder: skip it, list the rest
 		}

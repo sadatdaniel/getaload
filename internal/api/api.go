@@ -212,6 +212,8 @@ func fsErr(err error) error {
 		return huma.Error404NotFound("not found")
 	case errors.Is(err, fs.ErrExist):
 		return huma.Error409Conflict("already exists")
+	case errors.Is(err, fsapi.ErrNoTrash):
+		return huma.Error422UnprocessableEntity(err.Error())
 	default:
 		return huma.Error400BadRequest(err.Error())
 	}
@@ -369,19 +371,7 @@ func (s *server) routes(api huma.API) {
 			}
 			return nil, nil
 		})
-	huma.Register(api, op("fs-delete", "DELETE", "/v1/fs", "write", "Delete a file or folder"),
-		func(ctx context.Context, in *struct {
-			Path string `query:"path" required:"true"`
-		}) (*struct{}, error) {
-			f, err := s.fs(ctx)
-			if err != nil {
-				return nil, err
-			}
-			if err := f.Remove(in.Path); err != nil {
-				return nil, fsErr(err)
-			}
-			return nil, nil
-		})
+	s.trashRoutes(api)
 	huma.Register(api, op("fs-sign", "POST", "/v1/fs/sign", "read", "Short-lived stream URL that needs no token"),
 		func(ctx context.Context, in *struct {
 			Body struct {

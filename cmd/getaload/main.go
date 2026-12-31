@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/time/rate"
 
 	"github.com/sadatdaniel/getaload/internal/acme"
 	"github.com/sadatdaniel/getaload/internal/addons"
@@ -84,7 +85,7 @@ func main() {
 	root.PersistentPreRun = func(*cobra.Command, []string) { localServer() }
 
 	root.AddCommand(serveCmd(), setupCmd(), configCmd(), doctorCmd(), versionCmd(), providersCmd(),
-		lsCmd(), statCmd(), mkdirCmd(), mvCmd(), cpCmd(), zipCmd(), rmCmd(), watchCmd(), addCmd(), modeCmd(), cancelCmd(),
+		lsCmd(), statCmd(), mkdirCmd(), mvCmd(), cpCmd(), zipCmd(), rmCmd(), trashCmd(), watchCmd(), addCmd(), modeCmd(), cancelCmd(),
 		jobAction("pause"), jobAction("resume"), jobAction("recheck"), limitsCmd(), peersCmd(), piecesCmd(), trackersCmd(), priorityCmd(), filesCmd(), learnedCmd(), formatsCmd(), cookiesCmd(), copyCmd(), toolsCmd(), updateCmd(), uninstallCmd(), healthCmd(), userCmd(), adminCmd(), loginCmd(), connectCmd())
 	if err := root.Execute(); err != nil {
 		os.Exit(1)
@@ -216,20 +217,32 @@ func serveCmd() *cobra.Command {
 		}
 		jm := jobs.New(jobs.Options{DB: db, Downloads: cfg.Paths.Downloads, Client: netguard.Client(), Allowed: reg.Enabled,
 			Connections: setting(cfg, "web", "connections", 16), Limiter: lim.Down,
-			MaxActive: cfg.Jobs.MaxActive, DiskReserve: cfg.Jobs.Reserve,
+			MaxActive: cfg.Jobs.MaxActive, DiskReserve: cfg.Jobs.Reserve, MakeRoom: fsys.MakeRoom,
 			Post:          jobs.Post{Extract: cfg.Jobs.Extract, DeleteArchive: cfg.Jobs.DeleteArchive},
 			LearnTrackers: settingBool(cfg, "torrent", "learnTrackers", true),
 			Seed: jobs.SeedPolicy{Policy: settingStr(cfg, "torrent", "seed", "stop"),
 				Ratio: settingFloat(cfg, "torrent", "seedRatio", 1), Minutes: setting(cfg, "torrent", "seedMinutes", 60)},
 			NewEngine:   func() (engine.Engine, error) { return newEngine(cfg, lim, bl) },
 			TorrentGate: killSwitch(settingStr(cfg, "torrent", "bind", "")),
-			Video:       videoRunner(ctx, cfg.Paths.Data, od),
+			Video:       videoRunner(ctx, cfg.Paths.Data, od, lim.Down),
 			Cookies:     ck,
 			Destination: destinations(cfg, reg, box, od, db),
 		})
 		if cfg.Updates.Tools != "off" {
 			go maintainTools(ctx, inst)
 		}
+		go func() {
+			for t := time.NewTicker(time.Hour); ; {
+				if err := fsys.ExpireTrash(time.Now().Add(-fsapi.TrashKeep)); err != nil {
+					fmt.Fprintln(os.Stderr, "trash:", err)
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+				}
+			}
+		}()
 		jobsDone := make(chan error, 1)
 		go func() { jobsDone <- jm.Run(ctx) }()
 		updTok, _ := box.Open("updates.token", cfg.Updates.Token)
@@ -789,10 +802,50 @@ func zipCmd() *cobra.Command {
 }
 
 func rmCmd() *cobra.Command {
-	return &cobra.Command{Use: "rm <path>", Short: "Delete a file or folder on the server", Args: cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, a []string) error {
-			return call("DELETE", "/v1/fs?path="+url.QueryEscape(a[0]), nil, nil)
-		}}
+	c := &cobra.Command{Use: "rm <path>", Short: "Move a file or folder on the server to the trash", Args: cobra.ExactArgs(1)}
+	forever := c.Flags().Bool("forever", false, "delete it for good")
+	c.RunE = func(_ *cobra.Command, a []string) error {
+		var out struct {
+			Trash string `json:"trash"`
+		}
+		if err := call("DELETE", "/v1/fs?path="+url.QueryEscape(a[0])+"&forever="+strconv.FormatBool(*forever), nil, &out); err != nil {
+			return err
+		}
+		return show(out, func() {
+			if out.Trash != "" {
+				fmt.Println("Moved to the trash. To bring it back: getaload trash restore", out.Trash)
+			}
+		})
+	}
+	return c
+}
+
+func trashCmd() *cobra.Command {
+	c := &cobra.Command{Use: "trash", Short: "Deleted files that can still come back", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
+		var out struct {
+			Items []fsapi.Trashed `json:"items"`
+		}
+		if err := call("GET", "/v1/trash", nil, &out); err != nil {
+			return err
+		}
+		return show(out.Items, func() {
+			rows := [][]string{{"ID", "WAS", "SIZE", "DELETED"}}
+			for _, e := range out.Items {
+				rows = append(rows, []string{e.ID, e.Path, fmt.Sprint(e.Size), e.DeletedAt.Format(time.DateTime)})
+			}
+			table(rows)
+		})
+	}}
+	c.AddCommand(&cobra.Command{Use: "restore <id>", Short: "Put it back where it was", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, a []string) error {
+		var out map[string]string
+		if err := call("POST", "/v1/trash/restore", map[string]string{"id": a[0]}, &out); err != nil {
+			return err
+		}
+		return show(out, func() { fmt.Println("Back as", out["path"]) })
+	}}, &cobra.Command{Use: "empty", Short: "Delete everything in the trash for good", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
+		return call("DELETE", "/v1/trash", nil, nil)
+	}})
+	return c
 }
 
 func addCmd() *cobra.Command {
@@ -1163,13 +1216,15 @@ func learnedCmd() *cobra.Command {
 
 // videoRunner starts the SSRF-guarded proxy that yt-dlp must use (it makes its own connections)
 // and returns a lookup that finds yt-dlp, ffmpeg and deno at the time of each job.
-func videoRunner(ctx context.Context, dataDir string, od *tools.OnDemand) func() *video.Runner {
+func videoRunner(ctx context.Context, dataDir string, od *tools.OnDemand, down *rate.Limiter) func() *video.Runner {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "video: no proxy, video downloads disabled:", err)
 		return nil
 	}
-	px := &http.Server{Handler: netguard.NewProxy(), ReadHeaderTimeout: 10 * time.Second}
+	guard := netguard.NewProxy()
+	guard.Limiter = down
+	px := &http.Server{Handler: guard, ReadHeaderTimeout: 10 * time.Second}
 	go px.Serve(ln)
 	go func() { <-ctx.Done(); px.Close() }()
 	proxyURL := "http://" + ln.Addr().String()
